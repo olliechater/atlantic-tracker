@@ -54,11 +54,11 @@ export default function App() {
   const [mapReady, setMapReady] = useState(false);
   // layers
   const [layerId, setLayerId] = useState('rain');
-  const [showScalar, setShowScalar] = useState(true);
+  const [showScalar, setShowScalar] = useState(window.innerWidth < 900) // desktop starts with the satellite picture instead of the colour map;
   const [showNums, setShowNums] = useState(false);
   const [satStat, setSatStat] = useState<{ ok: number; bad: number; total: number } | null>(null);
   const [sbOpen, setSbOpen] = useState(true); // desktop: boat list shown
-  const [satId, setSatId] = useState<SatId>('off');
+  const [satId, setSatId] = useState<SatId>(window.innerWidth >= 900 ? 'goesir' : 'off');
   const [windParts, setWindParts] = useState(true);
   const [curParts, setCurParts] = useState(false);
   const [isobars, setIsobars] = useState(true);
