@@ -36,9 +36,9 @@ export default function App() {
   const [nowS, setNowS] = useState(() => Math.floor(Date.now() / 1000));
   const [T, setT] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [rate, setRate] = useState(6);
+  const [rate, setRate] = useState(1);
   const [buffering, setBuffering] = useState(false);
-  const [gran, setGran] = useState<1 | 4>(4); // hours per time cell; also defines the "now" window
+  const gran = 1 as 1 | 4; // the ruler steps hour by hour; "now" is the current hour
   const [wxErr, setWxErr] = useState(false);
   const [bgLoad, setBgLoad] = useState<{ done: number; total: number } | null>(null);
   const gHourRef = useRef('');
@@ -499,7 +499,7 @@ export default function App() {
           const g = status?.gridRefresh; const r = refreshing && g ? { d: g.done, t: g.total, l: 'Fetching weather from Open-Meteo' } : { d: wxLoad!.done, t: wxLoad!.total, l: 'Loading weather' };
           return <div className="tl-prog" role="progressbar" aria-valuemin={0} aria-valuemax={r.t} aria-valuenow={r.d}><div className="fill" style={{ width: `${Math.max(3, (r.d / Math.max(r.t, 1)) * 100)}%` }} /><span>{r.l} · {r.d}/{r.t}</span></div>;
         })()}
-        <TimeStrips gran={gran} setGran={setGran} tMin={tMin} tMax={tMax} tEff={tEff} nowS={nowS} pings={fixTimes}
+        <TimeStrips tMin={tMin} tMax={tMax} tEff={tEff} nowS={nowS} pings={fixTimes}
           onPick={(t) => { setPlaying(false); setT(Math.min(Math.max(t, tMin), tMax)); }} />
         {tEff > nowS && <div className="tl-note">Forecast time: weather is model forecast; boats stay at their last reported position — positions are never predicted.</div>}
       </footer>
@@ -512,14 +512,14 @@ const DAY = 86400;
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** Horizontal picker: swipe/scroll and the cell that settles in the centre is selected (tap also works). */
-function SnapStrip({ n, stride, sel, onSel, render, className }: { n: number; stride: number; sel: number; onSel(i: number): void; render(i: number): React.ReactNode; className?: string }) {
+function SnapStrip({ n, stride, sel, onSel, render, className, gap = 6, bare }: { gap?: number; bare?: boolean; n: number; stride: number; sel: number; onSel(i: number): void; render(i: number): React.ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const user = useRef(false), prog = useRef(false), tmr = useRef<number>(0), selRef = useRef(sel);
   selRef.current = sel;
   const [pad, setPad] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current; if (!el) return;
-    const f = () => setPad(Math.max(0, el.clientWidth / 2 - (stride - 6) / 2));
+    const f = () => setPad(Math.max(0, el.clientWidth / 2 - (stride - gap) / 2));
     f(); const ro = new ResizeObserver(f); ro.observe(el); return () => ro.disconnect();
   }, [stride]);
   useEffect(() => {
@@ -540,37 +540,35 @@ function SnapStrip({ n, stride, sel, onSel, render, className }: { n: number; st
   return (
     <div className={`strip ${className ?? ''}`} ref={ref} onScroll={onScroll} style={{ paddingLeft: pad, paddingRight: pad }}>
       {Array.from({ length: n }, (_, i) => (
-        <button key={i} className={`cell${i === sel ? ' sel' : ''}`} style={{ width: stride - 6 }} onClick={() => { user.current = false; onSel(i); }}>{render(i)}</button>
+        bare
+          ? <div key={i} className={`tick${i === sel ? ' sel' : ''}`} style={{ width: stride }} onClick={() => { user.current = false; onSel(i); }}>{render(i)}</div>
+          : <button key={i} className={`cell${i === sel ? ' sel' : ''}`} style={{ width: stride - gap }} onClick={() => { user.current = false; onSel(i); }}>{render(i)}</button>
       ))}
     </div>
   );
 }
 
-function TimeStrips({ tMin, tMax, tEff, nowS, pings, onPick, gran, setGran }: { tMin: number; tMax: number; tEff: number; nowS: number; pings: number[]; onPick(t: number): void; gran: 1 | 4; setGran(g: 1 | 4): void }) {
+function TimeStrips({ tMin, tMax, tEff, nowS, onPick }: { tMin: number; tMax: number; tEff: number; nowS: number; pings?: number[]; onPick(t: number): void }) {
   const off = tzOff(nowS); // device timezone (fixed at the current offset)
   const dayStart = (t: number) => Math.floor((t + off) / DAY) * DAY - off;
   const d0 = dayStart(tMin), nDays = Math.floor((dayStart(tMax) - d0) / DAY) + 1;
   const selDay = dayStart(tEff), dayIdx = Math.floor((selDay - d0) / DAY);
-  const step = gran * HOUR;
+  const step = HOUR;
   const h0 = Math.floor((tMin + off) / step) * step - off, nH = Math.floor((tMax - h0) / step) + 1;
   const hIdx = Math.min(Math.max(Math.floor((tEff - h0) / step), 0), nH - 1);
   const pick = (t: number) => onPick(Math.min(Math.max(t, tMin), tMax));
-  const hasPing = (a: number, b: number) => pings.some((p) => p >= a && p < b);
   return (
     <div className="strips">
       <SnapStrip className="days" n={nDays} stride={90} sel={dayIdx} onSel={(i) => pick(d0 + i * DAY + (tEff - selDay))}
         render={(i) => { const d = d0 + i * DAY, dt = new Date((d + off) * 1000); return <><span className="d1">{WD[dt.getUTCDay()]} <small>{dt.getUTCDate()}</small></span>{d === dayStart(nowS) && <i className="dot" />}</>; }} />
-      <div className="hrow">
-        <div className="gran" role="group" aria-label="Time step">
-          <button className={gran === 1 ? 'on' : ''} onClick={() => setGran(1)}>1h</button>
-          <button className={gran === 4 ? 'on' : ''} onClick={() => setGran(4)}>4h</button>
-        </div>
-        <SnapStrip className="hours" n={nH} stride={gran === 1 ? 66 : 76} sel={hIdx} onSel={(i) => pick(h0 + i * step)}
+      <div className="ruler">
+        <div className="rnow">{(() => { const dt = new Date((tEff + off) * 1000); return `${WD[dt.getUTCDay()]} ${dt.getUTCDate()} · ${String(dt.getUTCHours()).padStart(2, '0')}:${String(dt.getUTCMinutes()).padStart(2, '0')}`; })()}</div>
+        <SnapStrip bare gap={0} className="hours" n={nH} stride={12} sel={hIdx} onSel={(i) => pick(h0 + i * step)}
           render={(i) => {
-            const a = h0 + i * step, dt = new Date((a + off) * 1000), now = nowS >= a && nowS < a + step;
-            return <>{dt.getUTCHours() === 0 && <em className="dl">{WD[dt.getUTCDay()]} {dt.getUTCDate()}</em>}<span>{String(dt.getUTCHours()).padStart(2, '0')}:00</span>
-              {(now || hasPing(a, a + step)) && <i className={`dot${now ? '' : ' ping'}`} />}</>;
+            const a = h0 + i * step, dt = new Date((a + off) * 1000), hr = dt.getUTCHours(), big = hr % 4 === 0, now = nowS >= a && nowS < a + step;
+            return <><i className={`tk ${big ? 'big' : 'small'}${now ? ' isnow' : ''}`} />{big && <span className="tl">{String(hr).padStart(2, '0')}:00</span>}</>;
           }} />
+        <div className="rmark" />
       </div>
       <div className="tzl">Times in {Intl.DateTimeFormat().resolvedOptions().timeZone} · {new Date(nowS * 1000).toLocaleTimeString(undefined, { timeZoneName: 'short' }).split(' ').pop()}</div>
     </div>
