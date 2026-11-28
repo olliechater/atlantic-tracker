@@ -56,6 +56,7 @@ export default function App() {
   const [layerId, setLayerId] = useState('rain');
   const [showScalar, setShowScalar] = useState(true);
   const [showNums, setShowNums] = useState(true);
+  const [sbOpen, setSbOpen] = useState(true); // desktop: boat list shown
   const [satId, setSatId] = useState<SatId>('off');
   const [windParts, setWindParts] = useState(true);
   const [curParts, setCurParts] = useState(false);
@@ -364,7 +365,7 @@ export default function App() {
   const label = isNow ? 'NOW' : tEff > nowS ? 'FORECAST' : 'REPLAY';
 
   return (
-    <div className={`app d-${drawer ?? 'none'}`}>
+    <div className={`app d-${drawer ?? 'none'} ${sbOpen ? '' : 'sb-closed'}`}>
       <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet || mode === 'fleet'} hbTrack={hbTrack} allTracks={otherTracks}
         route={route} showRoute={showRoute} layer={layer} grid={g} scalar={scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
         pressure={gd?.pressure_hpa ?? null} showIsobars={isobars && gridAvailable} dirArrows={arrows}
@@ -372,7 +373,7 @@ export default function App() {
         onPickBoat={pickBoat} onPickFix={pickFix} onReady={() => setMapReady(true)} />
 
       <header className="topbar">
-        <button className="iconbtn only-mobile" onClick={() => setDrawer(drawer === 'fleet' ? null : 'fleet')} aria-label="Boats">☰</button>
+        <button className="iconbtn" onClick={() => (window.innerWidth < 900 ? setDrawer(drawer === 'fleet' ? null : 'fleet') : setSbOpen(!sbOpen))} aria-label="Boats" title="Boat list">☰</button>
         <div className="seg">
           <button className={mode === 'fleet' ? 'on' : ''} onClick={() => setModeAndGo('fleet')}>Fleet</button>
           <button className={mode === 'hb' ? 'on' : ''} onClick={() => setModeAndGo('hb')}>Hummingbird</button>
@@ -388,7 +389,7 @@ export default function App() {
       </header>
 
       <aside className="sidebar">
-        <div className="sb-head"><h1>Atlantic Race Tracker</h1><div className="sub">ARC 2026 · Las Palmas → Rodney Bay</div></div>
+        <div className="sb-head"><button className="x sb-x" aria-label="Close boat list" onClick={() => { setSbOpen(false); setDrawer(null); }}>✕</button><h1>Atlantic Race Tracker</h1><div className="sub">ARC 2026 · Las Palmas → Rodney Bay</div></div>
         <input className="search" placeholder={`Search ${fleetAt.length} boats…`} value={search} onChange={(e) => setSearch(e.target.value)} />
         <div className="opts">
           <label><input type="checkbox" checked={showFleet} onChange={(e) => setShowFleet(e.target.checked)} /> Show all boats</label>

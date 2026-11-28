@@ -124,3 +124,10 @@ button:disabled { opacity: .4; cursor: default; }
 .cmp-note{font-size:11px;opacity:.75;margin:6px 0;line-height:1.35}.cmp-note.warn,.haz .warn{color:#ffb74d}
 .haz{font-size:12px}.haz-row{margin:4px 0}.haz-w{font-size:11px;margin:4px 0;padding:4px 6px;background:rgba(255,255,255,.06);border-radius:4px}
 .lnk{background:none;border:0;color:#7fd1ff;cursor:pointer;padding:0;font:inherit;text-decoration:underline}
+.sb-head{position:relative}.sb-x{position:absolute;right:10px;top:10px;display:flex;align-items:center;justify-content:center;width:30px;height:30px;font-size:16px}
+@media (min-width:900px){.sb-closed .sidebar{display:none}.sb-closed .topbar{left:12px}}
+@media (min-width:900px){
+  .wx{max-height:calc(50% - 20px);overflow-y:auto}
+  .info{top:calc(50% - 4px);max-height:calc(50% + 4px - var(--tl) - var(--nav) - 12px)}
+}
+.haz a,.cmp-note a{color:#7fd1ff}
