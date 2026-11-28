@@ -19,7 +19,7 @@ test('plans hourly keys inside the window', () => {
 test('downloads only missing frames, skips blank answers, keeps what it already has', async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'sat-'));
   const from = Date.parse('2026-11-22T00:00:00Z') / 1000, now = from + 30 * 3600;
-  const fetcher = async (u: string) => ({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(u.includes('T05:') ? 100 : 30000) });
+  const fetcher = async (u: string) => ({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(u.includes('T05:') ? 100 : 70000) });
   const idx = await updateSat({ dataDir: dir, prev: null, fromSec: from, endSec: from + 999 * 3600, nowSec: now, fetcher: fetcher as any });
   assert.ok(idx.layers.ir2.frames.length > 20 && !idx.layers.ir2.frames.includes('2026-11-22T05-00-00Z'));
   assert.ok(readdirSync(path.join(dir, 'sat', 'ir2')).length === idx.layers.ir2.frames.length);

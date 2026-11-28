@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, type GridMeta, type GridValues, type Journey, type Status, type Track } from './api';
 import { LAYERS, layerById, colorCss, type LayerDef } from './colors';
-import { SATS, satFor, useSatAny, ModelCompare, HazardsPanel, type SatId } from './Extras';
+import { SATS, satFor, useSatAny, useSatPreload, ModelCompare, HazardsPanel, type SatId } from './Extras';
 import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
 
@@ -390,6 +390,9 @@ export default function App() {
   const latest = status?.latestFixUtc ? Date.parse(status.latestFixUtc) / 1000 : null;
   const stepS = gran * HOUR, offS = tzOff(nowS);
   const cellOf = (t: number) => Math.floor((t + offS) / stepS);
+  const [skipSplash, setSkipSplash] = useState(false);
+  const pre = useSatPreload(satId, true);
+  const splash = window.innerWidth < 900 && satId !== 'off' && pre.total > 0 && !pre.finished && !skipSplash;
   const sat = useSatAny(satId, playing ? Math.floor(tEff / HOUR) * HOUR : tEff, Math.floor(Date.now() / 1000)); // while playing, one satellite frame per hour like the weather (10-min frames would never finish loading)
   // Pre-load upcoming satellite frames while playing (best effort; the previous frame stays up until the next is ready).
   useEffect(() => {
@@ -408,6 +411,9 @@ export default function App() {
 
   return (
     <div className={`app d-${drawer ?? 'none'} ${sbOpen ? '' : 'sb-closed'}`}>
+      {splash && <div className="splash"><div className="sp-t">Atlantic Race Tracker</div><div className="sp-s">Loading satellite clouds…</div>
+        <div className="sp-bar"><i style={{ width: `${Math.round((100 * pre.done) / pre.total)}%` }} /></div>
+        <div className="sp-n">{pre.done} / {pre.total} pictures</div><button className="sp-skip" onClick={() => setSkipSplash(true)}>Skip</button></div>}
       <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet} selTrack={selTrackPts} hbTrack={hbTrack} allTracks={otherTracks}
         route={route} showRoute={showRoute} layer={layer} grid={g} scalar={scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
         pressure={gd?.pressure_hpa ?? null} showIsobars={isobars && gridAvailable} dirArrows={arrows}

@@ -122,7 +122,9 @@ export function useSat(id: SatId, tSec: number, nowSec: number) {
 
 /* ---------- Stored copies of the satellite imagery, hosted with the site (see src/sat.ts) ---------- */
 interface SatIdx { bbox: { west: number; south: number; east: number; north: number }; layers: Record<string, { label: string; ext: string; stepS: number; frames: string[]; bbox?: SatIdx['bbox'] }> }
-const STORED: Partial<Record<SatId, string>> = { goesir: 'ir2', imerg: 'imerg', sst: 'sst' };
+const STORED: Partial<Record<SatId, string>> = { goesir: 'ir3', imerg: 'imerg', sst: 'sst' };
+const FALLBACK: Record<string, string> = { ir3: 'ir2' }; // older, softer copy until the sharper layer has frames
+const layerFor = (id: SatId, idx: SatIdx | null) => { const s = STORED[id]; if (!s || !idx) return s; return idx.layers[s]?.frames.length ? s : (FALLBACK[s] && idx.layers[FALLBACK[s]]?.frames.length ? FALLBACK[s] : s); };
 let idxP: Promise<SatIdx | null> | null = null;
 /* Copies that don't build their own satellite frames (e.g. the Mac/tunnel one) borrow the hosted site's stored frames. */
 const PAGES = 'https://olliechater.github.io/atlantic-tracker/';
@@ -135,7 +137,7 @@ export interface SatView { url: string; maxzoom: number; iso: string; clamped: b
 export function useSatAny(id: SatId, tSec: number, nowSec: number): SatView | null {
   const [idx, setIdx] = useState<SatIdx | null>(null);
   useEffect(() => { let on = true; loadIdx().then((x) => on && setIdx(x)); return () => { on = false; }; }, []);
-  const sid = STORED[id], L = sid && idx?.layers[sid];
+  const sid = layerFor(id, idx), L = sid && idx?.layers[sid];
   const stored = !!(L && L.frames.length);
   const live = useSat(stored ? 'off' : id, tSec, nowSec);
   if (!stored || !L || !sid || !idx) return live;
@@ -145,4 +147,30 @@ export function useSatAny(id: SatId, tSec: number, nowSec: number): SatView | nu
   const u = (k: string) => `${satBase}data/sat/${sid}/${k}.${L.ext}`; const k = L.frames[at];
   return { url: u(k), maxzoom: 0, kind: 'image', bbox: L.bbox ?? idx.bbox, label: L.label, iso: k.length === 10 ? k : new Date(keySec(k) * 1000).toISOString().replace('.000Z', 'Z'),
     clamped: tSec - keySec(k) > 1.5 * L.stepS, ahead: L.frames.slice(at + 1, at + 25).map(u) };
+}
+
+/** Download every stored frame of the layer into the browser cache (bytes only, no decoding, so memory stays flat). */
+export function useSatPreload(id: SatId, enabled: boolean) {
+  const [st, setSt] = useState({ done: 0, total: 0, finished: false });
+  useEffect(() => {
+    if (!enabled || !STORED[id]) { setSt({ done: 0, total: 0, finished: true }); return; }
+    let on = true;
+    (async () => {
+      const idx = await loadIdx(); const sid = layerFor(id, idx); const L = idx && sid && idx.layers[sid];
+      if (!L || !L.frames.length) { on && setSt({ done: 0, total: 0, finished: true }); return; }
+      const urls = [...L.frames].reverse().map((k) => `${satBase}data/sat/${sid}/${k}.${L.ext}`); // newest first
+      let done = 0, i = 0; on && setSt({ done: 0, total: urls.length, finished: false });
+      const worker = async () => {
+        while (on && i < urls.length) {
+          const u = urls[i++];
+          try { const r = await fetch(u, { cache: 'force-cache' }); await r.arrayBuffer(); } catch { /* a missed frame just loads on demand */ }
+          done++; if (on && (done % 3 === 0 || done === urls.length)) setSt({ done, total: urls.length, finished: done === urls.length });
+        }
+      };
+      await Promise.all(Array.from({ length: 6 }, worker));
+      on && setSt({ done: urls.length, total: urls.length, finished: true });
+    })();
+    return () => { on = false; };
+  }, [id, enabled]);
+  return st;
 }

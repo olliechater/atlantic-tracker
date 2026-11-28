@@ -19,6 +19,7 @@ export const sizeFor = (b: Box, width: number) => ({ w: width, h: Math.round(wid
 export interface SatLayerDef { box: Box; width: number; id: string; wms: string; label: string; ext: 'jpg' | 'png'; stepS: number; latencyS: number; transparent: boolean; minBytes: number }
 export const SAT_LAYERS: SatLayerDef[] = [
   { id: 'ir2', box: CLOUD_BOX, width: 2000, wms: 'GOES-East_ABI_Band13_Clean_Infrared', label: 'Clouds, infrared (GOES-East)', ext: 'jpg', stepS: 3600, latencyS: 2 * 3600, transparent: false, minBytes: 30000 },
+  { id: 'ir3', box: CLOUD_BOX, width: 3000, wms: 'GOES-East_ABI_Band13_Clean_Infrared', label: 'Clouds, infrared (GOES-East)', ext: 'jpg', stepS: 3600, latencyS: 2 * 3600, transparent: false, minBytes: 60000 },
   { id: 'imerg', box: BOX, width: 1100, wms: 'IMERG_Precipitation_Rate', label: 'Rain (NASA IMERG)', ext: 'png', stepS: 3600, latencyS: 26 * 3600, transparent: true, minBytes: 6000 },
   { id: 'sst', box: BOX, width: 1100, wms: 'GHRSST_L4_MUR_Sea_Surface_Temperature', label: 'Sea temperature (MUR)', ext: 'png', stepS: 86400, latencyS: 3 * 86400, transparent: true, minBytes: 20000 },
 ];
