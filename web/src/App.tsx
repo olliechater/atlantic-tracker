@@ -535,7 +535,6 @@ function TimeStrips({ tMin, tMax, tEff, nowS, pings, onPick, gran, setGran }: { 
     <div className="strips">
       <SnapStrip className="days" n={nDays} stride={90} sel={dayIdx} onSel={(i) => pick(d0 + i * DAY + (tEff - selDay))}
         render={(i) => { const d = d0 + i * DAY, dt = new Date((d + off) * 1000); return <><span className="d1">{WD[dt.getUTCDay()]} <small>{dt.getUTCDate()}</small></span>{d === dayStart(nowS) && <i className="dot" />}</>; }} />
-      <div className="tzl">Times in {Intl.DateTimeFormat().resolvedOptions().timeZone} · {new Date(nowS * 1000).toLocaleTimeString(undefined, { timeZoneName: 'short' }).split(' ').pop()}</div>
       <div className="hrow">
         <div className="gran" role="group" aria-label="Time step">
           <button className={gran === 1 ? 'on' : ''} onClick={() => setGran(1)}>1h</button>
@@ -548,6 +547,7 @@ function TimeStrips({ tMin, tMax, tEff, nowS, pings, onPick, gran, setGran }: { 
               {(now || hasPing(a, a + step)) && <i className={`dot${now ? '' : ' ping'}`} />}</>;
           }} />
       </div>
+      <div className="tzl">Times in {Intl.DateTimeFormat().resolvedOptions().timeZone} · {new Date(nowS * 1000).toLocaleTimeString(undefined, { timeZoneName: 'short' }).split(' ').pop()}</div>
     </div>
   );
 }
