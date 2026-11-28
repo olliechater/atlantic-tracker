@@ -13,6 +13,7 @@ export interface RoutePt { idx: number; lat: number; lon: number; v: number | nu
 export interface MapHandle {
   fitBoats(pts: [number, number][], maxZoom?: number): void;
   flyTo(lat: number, lon: number, zoom?: number): void;
+  satUrls(template: string, maxzoom: number): string[];
 }
 interface Props {
   fleet: FleetPt[]; showFleet: boolean;
@@ -23,7 +24,7 @@ interface Props {
   pressure: GridValues | null; showIsobars: boolean;
   dirArrows: { lat: number; lon: number; rot: number }[];
   windField: Field | null; currentField: Field | null;
-  onPickBoat(id: string): void; onPickFix(idx: number): void; onReady(): void; onMapClick(): void;
+  onPickBoat(id: string): void; onPickFix(idx: number): void; onReady(): void; onMapClick(): void; onSatStatus?(s: { ok: number; bad: number; total: number }): void;
 }
 const EMPTY = { type: 'FeatureCollection', features: [] as any[] };
 const pt = (lon: number, lat: number, properties: any = {}) => ({ type: 'Feature', properties, geometry: { type: 'Point', coordinates: [lon, lat] } });
@@ -34,6 +35,21 @@ function arrowImage(): ImageData {
   const s = 48, c = document.createElement('canvas'); c.width = c.height = s; const x = c.getContext('2d')!;
   x.fillStyle = '#fff'; x.beginPath(); x.moveTo(s / 2, 4); x.lineTo(s * 0.8, s * 0.72); x.lineTo(s / 2, s * 0.58); x.lineTo(s * 0.2, s * 0.72); x.closePath(); x.fill();
   return x.getImageData(0, 0, s, s);
+}
+
+
+const tileLon = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
+const tileLat = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
+const tileX = (lo: number, z: number) => Math.floor(((lo + 180) / 360) * 2 ** z);
+const tileY = (la: number, z: number) => Math.floor((1 - Math.log(Math.tan((la * Math.PI) / 180) + 1 / Math.cos((la * Math.PI) / 180)) / Math.PI) / 2 * 2 ** z);
+/** Web-mercator tiles covering the current view. */
+function tilesFor(m: maplibregl.Map, maxz: number) {
+  const z = Math.max(1, Math.min(maxz, Math.round(m.getZoom()))), n = 2 ** z, b = m.getBounds();
+  const x0 = Math.max(0, tileX(b.getWest(), z)), x1 = Math.min(n - 1, tileX(b.getEast(), z));
+  const y0 = Math.max(0, tileY(Math.min(85, b.getNorth()), z)), y1 = Math.min(n - 1, tileY(Math.max(-85, b.getSouth()), z));
+  const list: [number, number][] = [];
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 64) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) list.push([x, y]);
+  return { z, list };
 }
 
 const MapView = forwardRef<MapHandle, Props>((p, ref) => {
@@ -49,6 +65,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       const narrow = window.innerWidth < 800;
       m.fitBounds(b, { padding: narrow ? { top: 90, bottom: 260, left: 30, right: 30 } : { top: 80, bottom: 120, left: 340, right: 340 }, maxZoom, duration: 900 });
     },
+    satUrls(template, maxzoom) { const m = mapRef.current; if (!m) return []; const t = tilesFor(m, maxzoom); return t.list.map(([x, y]) => template.replace('{z}', String(t.z)).replace('{y}', String(y)).replace('{x}', String(x))); },
     flyTo(lat, lon, zoom) { mapRef.current?.flyTo({ center: [lon, lat], zoom: zoom ?? Math.max(mapRef.current.getZoom(), 5), duration: 900 }); },
   }));
 
@@ -153,32 +170,45 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
   // Satellite tiles are plain <img> elements under a transparent map canvas: NASA GIBS sends no CORS headers,
   // so MapLibre's own fetch-based raster loader is blocked in real browsers (e.g. iPhone Safari).
   const satBox = useRef<HTMLDivElement>(null);
+  const satSt = useRef({ url: '', cur: new Map<string, HTMLImageElement>(), old: new Set<HTMLImageElement>(), ok: 0, bad: 0 });
   useEffect(() => { const m = mapRef.current, box = satBox.current; if (!ready || !m || !box) return;
+    const st = satSt.current;
     m.setPaintProperty('bg', 'background-color', p.sat ? 'rgba(0,0,0,0)' : '#0a2236');
-    const imgs = new Map<string, HTMLImageElement>();
-    const clear = () => { imgs.forEach((i) => i.remove()); imgs.clear(); };
-    if (!p.sat) { clear(); return; }
+    if (!p.sat) { st.cur.forEach((i) => i.remove()); st.old.forEach((i) => i.remove()); st.cur.clear(); st.old.clear(); st.url = ''; return; }
     const url = p.sat.url, maxz = p.sat.maxzoom;
-    const lon = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
-    const lat = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
-    const tx = (lo: number, z: number) => Math.floor(((lo + 180) / 360) * 2 ** z);
-    const ty = (la: number, z: number) => Math.floor(((1 - Math.log(Math.tan((la * Math.PI) / 180) + 1 / Math.cos((la * Math.PI) / 180)) / Math.PI) / 2) * 2 ** z);
+    if (st.url !== url) { // keep the previous frame on screen until the new one has loaded (no flicker while playing)
+      st.cur.forEach((i) => st.old.add(i)); st.cur = new Map(); st.url = url; st.ok = 0; st.bad = 0;
+      setTimeout(() => { if (st.url === url) { st.old.forEach((i) => i.remove()); st.old.clear(); } }, 6000);
+    }
+    const place = (im: HTMLImageElement) => {
+      const z = +im.dataset.z!, x = +im.dataset.x!, y = +im.dataset.y!;
+      const a = m.project([tileLon(x, z), tileLat(y, z)]), c = m.project([tileLon(x + 1, z), tileLat(y + 1, z)]);
+      im.style.transform = `translate(${a.x}px,${a.y}px)`; im.style.width = `${c.x - a.x + 0.6}px`; im.style.height = `${c.y - a.y + 0.6}px`;
+    };
+    const settle = () => {
+      cb.current.onSatStatus?.({ ok: st.ok, bad: st.bad, total: st.cur.size });
+      if (st.ok + st.bad >= st.cur.size && st.ok > 0) { st.old.forEach((i) => i.remove()); st.old.clear(); }
+    };
     const update = () => {
-      const z = Math.max(1, Math.min(maxz, Math.round(m.getZoom()))), n = 2 ** z, b = m.getBounds();
-      const x0 = Math.max(0, tx(b.getWest(), z)), x1 = Math.min(n - 1, tx(b.getEast(), z));
-      const y0 = Math.max(0, ty(Math.min(85, b.getNorth()), z)), y1 = Math.min(n - 1, ty(Math.max(-85, b.getSouth()), z));
-      const want = new Set<string>();
-      if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 64) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-        const k = `${z}/${y}/${x}`; want.add(k);
-        let im = imgs.get(k);
-        if (!im) { im = document.createElement('img'); im.src = url.replace('{z}', String(z)).replace('{y}', String(y)).replace('{x}', String(x)); im.draggable = false; im.className = 'sat-tile'; box.appendChild(im); imgs.set(k, im); }
-        const a = m.project([lon(x, z), lat(y, z)]), c = m.project([lon(x + 1, z), lat(y + 1, z)]);
-        im.style.transform = `translate(${a.x}px,${a.y}px)`; im.style.width = `${c.x - a.x + 0.6}px`; im.style.height = `${c.y - a.y + 0.6}px`;
+      const t = tilesFor(m, maxz); const want = new Set<string>();
+      for (const [x, y] of t.list) {
+        const k = `${t.z}/${y}/${x}`; want.add(k);
+        let im = st.cur.get(k);
+        if (!im) {
+          im = document.createElement('img'); im.draggable = false; im.className = 'sat-tile'; im.style.opacity = '0';
+          im.dataset.z = String(t.z); im.dataset.x = String(x); im.dataset.y = String(y);
+          const el = im; el.onload = () => { el.style.opacity = ''; st.ok++; settle(); }; el.onerror = () => { st.bad++; settle(); };
+          im.src = url.replace('{z}', String(t.z)).replace('{y}', String(y)).replace('{x}', String(x));
+          box.appendChild(im); st.cur.set(k, im);
+        }
+        place(im);
       }
-      imgs.forEach((im, k) => { if (!want.has(k)) { im.remove(); imgs.delete(k); } });
+      st.cur.forEach((im, k) => { if (!want.has(k)) { im.remove(); st.cur.delete(k); } });
+      st.old.forEach(place);
+      settle();
     };
     update(); m.on('render', update);
-    return () => { m.off('render', update); clear(); };
+    return () => { m.off('render', update); };
   }, [ready, p.sat?.url]); // eslint-disable-line
   useEffect(() => { if (!ready) return;
     src('isobars')?.setData(fc(p.showIsobars && p.pressure && p.grid ? isolines(p.pressure, p.grid, 2) : []) as any);

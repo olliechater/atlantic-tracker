@@ -55,7 +55,8 @@ export default function App() {
   // layers
   const [layerId, setLayerId] = useState('rain');
   const [showScalar, setShowScalar] = useState(true);
-  const [showNums, setShowNums] = useState(true);
+  const [showNums, setShowNums] = useState(false);
+  const [satStat, setSatStat] = useState<{ ok: number; bad: number; total: number } | null>(null);
   const [sbOpen, setSbOpen] = useState(true); // desktop: boat list shown
   const [satId, setSatId] = useState<SatId>('off');
   const [windParts, setWindParts] = useState(true);
@@ -361,6 +362,15 @@ export default function App() {
   const stepS = gran * HOUR, offS = tzOff(nowS);
   const cellOf = (t: number) => Math.floor((t + offS) / stepS);
   const sat = useSat(satId, tEff, Math.floor(Date.now() / 1000));
+  // Pre-load upcoming satellite frames while playing (best effort; the previous frame stays up until the next is ready).
+  useEffect(() => {
+    if (satId === 'off' || !playing) return;
+    const nowSec = Math.floor(Date.now() / 1000);
+    for (let k = 1; k <= 6; k++) {
+      const f = satFor(satId, Math.min(tEff + k * gran * HOUR, tMax), nowSec);
+      if (f) for (const u of mapRef.current?.satUrls(f.url, f.maxzoom) ?? []) { const im = new Image(); im.src = u; }
+    }
+  }, [satId, playing, Math.floor(tEff / (gran * HOUR)), gran]); // eslint-disable-line
   const isNow = live || cellOf(tEff) === cellOf(nowS); // selected time falls in the current 1h / 4h window
   const label = isNow ? 'NOW' : tEff > nowS ? 'FORECAST' : 'REPLAY';
 
@@ -370,7 +380,7 @@ export default function App() {
         route={route} showRoute={showRoute} layer={layer} grid={g} scalar={scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
         pressure={gd?.pressure_hpa ?? null} showIsobars={isobars && gridAvailable} dirArrows={arrows}
         windField={gridAvailable ? windField : null} currentField={gridAvailable ? currentField : null}
-        onPickBoat={pickBoat} onPickFix={pickFix} onReady={() => setMapReady(true)} onMapClick={() => { setSbOpen(false); setDrawer(null); }} />
+        onPickBoat={pickBoat} onPickFix={pickFix} onReady={() => setMapReady(true)} onSatStatus={setSatStat} onMapClick={() => { setSbOpen(false); setDrawer(null); }} />
 
       <header className="topbar">
         <button className="iconbtn" onClick={() => (window.innerWidth < 900 ? setDrawer(drawer === 'fleet' ? null : 'fleet') : setSbOpen(!sbOpen))} aria-label="Boats" title="Boat list">☰</button>
@@ -434,7 +444,7 @@ export default function App() {
         <label className="row"><span>Satellite</span>
           <select value={satId} onChange={(e) => setSatId(e.target.value as SatId)}><option value="off">Off</option>{SATS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
         </label>
-        {sat && <div className="lnote">Satellite observation (NASA GIBS), image time {sat.iso}{sat.clamped ? ' UTC, newest available (imagery lags real time)' : ' UTC'}.</div>}
+        {sat && <div className="lnote">Satellite observation (NASA GIBS), image time {sat.iso}{sat.clamped ? ' UTC, newest available (imagery lags real time)' : ' UTC'}.{satStat && satStat.total > 0 ? ` Tiles ${satStat.ok}/${satStat.total} loaded${satStat.bad ? `, ${satStat.bad} failed` : ''}.` : ''}</div>}
         <Legend layer={layer} />
         <div className="wx-h">Warnings</div>
         <HazardsPanel />
