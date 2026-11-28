@@ -378,15 +378,25 @@ export default function App() {
           <button className={mode === 'fleet' ? 'on' : ''} onClick={() => setModeAndGo('fleet')}>Fleet</button>
           <button className={mode === 'hb' ? 'on' : ''} onClick={() => setModeAndGo('hb')}>Hummingbird</button>
         </div>
-        <div className="zooms">
-          <button onClick={fitFleet} title="Zoom to fleet">Fleet ⤢</button>
-          <button onClick={goHb} title="Zoom to Hummingbird">🐦 Zoom</button>
-          <button onClick={fitRoute} title="Whole route" className="hide-xs">Route</button>
-        </div>
         <div className="statuschip" title={status ? `Last successful poll ${status.lastSuccessfulPollUtc ?? 'never'}` : ''}>
           {err ? <span className="bad">⚠ {err}</span> : archived ? <>Archive · tracking ended {fmtDateL(endS!)}</> : latest ? <>Positions {fmtAgo(nowS - latest)}</> : 'Loading…'}
         </div>
       </header>
+
+      <div className="rightcol">
+        <button className={`circ ${drawer === 'info' ? 'on' : ''}`} onClick={() => setDrawer(drawer === 'info' ? null : 'info')} aria-label="Info" title="Boat info">ⓘ</button>
+        <button className="circ" onClick={fitFleet} aria-label="Zoom to fleet" title="Zoom to fleet">⤢</button>
+      </div>
+      <div className="playcol">
+        <div className={`tag ${buffering ? 'buffering' : label.toLowerCase()}`}>{buffering ? 'LOADING' : label}</div>
+        <select className="rate pillsel" value={rate} onChange={(e) => setRate(Number(e.target.value))} aria-label="Playback speed">
+          <option value={1}>1 h/s</option><option value={6}>6 h/s</option><option value={12}>12 h/s</option><option value={24}>1 d/s</option><option value={72}>3 d/s</option>
+        </select>
+        <button className="circ playbtn" onClick={togglePlay} aria-label="Play">{playing ? '❚❚' : '▶'}</button>
+      </div>
+      <button className="wxpill" onClick={() => setDrawer(drawer === 'wx' ? null : 'wx')} aria-label="Weather layers">
+        <span className="pi">☰</span><span><b>{layer.label.replace(/ \(.*\)/, '')}</b><small>{layer.unit}{sat ? ' · satellite' : ''}</small></span>
+      </button>
 
       <aside className="sidebar">
         <div className="sb-head"><button className="x sb-x" aria-label="Close boat list" onClick={() => { setSbOpen(false); setDrawer(null); }}>✕</button><h1>Atlantic Race Tracker</h1><div className="sub">ARC 2026 · Las Palmas → Rodney Bay</div></div>
@@ -464,24 +474,11 @@ export default function App() {
           const g = status?.gridRefresh; const r = refreshing && g ? { d: g.done, t: g.total, l: 'Fetching weather from Open-Meteo' } : { d: wxLoad!.done, t: wxLoad!.total, l: 'Loading weather' };
           return <div className="tl-prog" role="progressbar" aria-valuemin={0} aria-valuemax={r.t} aria-valuenow={r.d}><div className="fill" style={{ width: `${Math.max(3, (r.d / Math.max(r.t, 1)) * 100)}%` }} /><span>{r.l} · {r.d}/{r.t}</span></div>;
         })()}
-        <div className="tl-top">
-          <button className="play" onClick={togglePlay} aria-label="Play">{playing ? '❚❚' : '▶'}</button>
-          <select className="rate" value={rate} onChange={(e) => setRate(Number(e.target.value))}>
-            <option value={1}>1 h/s</option><option value={6}>6 h/s</option><option value={12}>12 h/s</option><option value={24}>1 d/s</option><option value={72}>3 d/s</option>
-          </select>
-          <div className={`tag ${buffering ? 'buffering' : label.toLowerCase()}`}>{buffering ? 'LOADING' : label}</div>
-          <div className="when"><span>{fmtDateL(tEff)}</span><span>{fmtTimeL(tEff)}</span></div>
-        </div>
         <TimeStrips gran={gran} setGran={setGran} tMin={tMin} tMax={tMax} tEff={tEff} nowS={nowS} pings={fixTimes}
           onPick={(t) => { setPlaying(false); setT(Math.min(Math.max(t, tMin), tMax)); }} />
         {tEff > nowS && <div className="tl-note">Forecast time: weather is model forecast; boats stay at their last reported position — positions are never predicted.</div>}
       </footer>
 
-      <nav className="mobilebar only-mobile">
-        <button className={drawer === 'fleet' ? 'on' : ''} onClick={() => setDrawer(drawer === 'fleet' ? null : 'fleet')}>Boats</button>
-        <button className={drawer === 'wx' ? 'on' : ''} onClick={() => setDrawer(drawer === 'wx' ? null : 'wx')}>Weather</button>
-        <button className={drawer === 'info' ? 'on' : ''} onClick={() => setDrawer(drawer === 'info' ? null : 'info')}>Info</button>
-      </nav>
     </div>
   );
 }
@@ -538,6 +535,7 @@ function TimeStrips({ tMin, tMax, tEff, nowS, pings, onPick, gran, setGran }: { 
     <div className="strips">
       <SnapStrip className="days" n={nDays} stride={90} sel={dayIdx} onSel={(i) => pick(d0 + i * DAY + (tEff - selDay))}
         render={(i) => { const d = d0 + i * DAY, dt = new Date((d + off) * 1000); return <><span className="d1">{WD[dt.getUTCDay()]} <small>{dt.getUTCDate()}</small></span>{d === dayStart(nowS) && <i className="dot" />}</>; }} />
+      <div className="tzl">Times in {Intl.DateTimeFormat().resolvedOptions().timeZone} · {new Date(nowS * 1000).toLocaleTimeString(undefined, { timeZoneName: 'short' }).split(' ').pop()}</div>
       <div className="hrow">
         <div className="gran" role="group" aria-label="Time step">
           <button className={gran === 1 ? 'on' : ''} onClick={() => setGran(1)}>1h</button>
