@@ -19,6 +19,7 @@ interface Props {
   hbTrack: [number, number][]; allTracks: [number, number][][];
   route: RoutePt[]; showRoute: boolean; layer: LayerDef;
   grid: GridSpec | null; scalar: GridValues | null; showScalar: boolean; showNumbers: boolean;
+  sat: { url: string; maxzoom: number } | null;
   pressure: GridValues | null; showIsobars: boolean;
   dirArrows: { lat: number; lon: number; rot: number }[];
   windField: Field | null; currentField: Field | null;
@@ -66,6 +67,8 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       for (let lat = -80; lat <= 80; lat += 10) grat.push(line([[-180, lat], [180, lat]]));
       map.addImage('arrow', arrowImage(), { sdf: true });
       const blank = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+      map.addSource('sat', { type: 'raster', tiles: ['https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_GeoColor/default/2026-01-01T00:00:00Z/GoogleMapsCompatible_Level7/{z}/{y}/{x}.png'], tileSize: 256, maxzoom: 7 });
+      map.addLayer({ id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': 0.85 } });
       map.addSource('overlay', { type: 'image', url: blank, coordinates: gridCorners({ latMin: 0, latMax: 50, lonMin: -84, lonMax: 0 } as GridSpec) });
       map.addLayer({ id: 'overlay', type: 'raster', source: 'overlay', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-opacity': 1 } });
       map.addSource('land', { type: 'geojson', data: land });
@@ -148,6 +151,11 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
     s.updateImage({ url: c.toDataURL('image/png'), coordinates: gridCorners(p.grid) });
     m.setLayoutProperty('overlay', 'visibility', 'visible');
   }, [ready, p.scalar, p.grid, p.layer, p.showScalar]);
+  useEffect(() => { const m = mapRef.current; if (!ready || !m) return;
+    if (!p.sat) { m.setLayoutProperty('sat', 'visibility', 'none'); return; }
+    (m.getSource('sat') as any).setTiles([p.sat.url]);
+    m.setLayoutProperty('sat', 'visibility', 'visible');
+  }, [ready, p.sat?.url]); // eslint-disable-line
   useEffect(() => { if (!ready) return;
     src('isobars')?.setData(fc(p.showIsobars && p.pressure && p.grid ? isolines(p.pressure, p.grid, 2) : []) as any);
   }, [ready, p.pressure, p.grid, p.showIsobars]);

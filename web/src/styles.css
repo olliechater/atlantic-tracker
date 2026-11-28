@@ -120,3 +120,7 @@ button:disabled { opacity: .4; cursor: default; }
 .tl-prog.err { background: rgba(80,30,20,.92); } .tl-prog.err span { color: #ffd2c8; }
 .tl-prog.bg { height: 16px; top: -16px; background: rgba(8,24,38,.7); } .tl-prog.bg span { font-size: 10px; line-height: 16px; opacity: .8; } .tl-prog.bg .fill { opacity: .35; }
 .lnote { font-size: 11px; color: var(--mut); margin-top: 4px; }
+.cmp table{width:100%;font-size:12px;border-collapse:collapse}.cmp td{padding:2px 4px}.cmp td:last-child{text-align:right}
+.cmp-note{font-size:11px;opacity:.75;margin:6px 0;line-height:1.35}.cmp-note.warn,.haz .warn{color:#ffb74d}
+.haz{font-size:12px}.haz-row{margin:4px 0}.haz-w{font-size:11px;margin:4px 0;padding:4px 6px;background:rgba(255,255,255,.06);border-radius:4px}
+.lnk{background:none;border:0;color:#7fd1ff;cursor:pointer;padding:0;font:inherit;text-decoration:underline}

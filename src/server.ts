@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { journeyWithWeather } from './weather.ts';
+import { fetchHazards, type Hazards } from './hazards.ts';
 import { gridMeta, getGrid, lastGridRun, gridProgress } from './grid.ts';
 
 const MIME: Record<string, string> = {
@@ -22,6 +23,11 @@ export function createApp(opts: { dbPath: string; webDir: string; boat: string; 
   let db = open();
   // read-only handle can't create tables; ensure grid tables exist via a short writable open
   try { const w = new DatabaseSync(opts.dbPath); w.exec(`CREATE TABLE IF NOT EXISTS grid_hourly (var TEXT NOT NULL, hour_utc TEXT NOT NULL, run_utc TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (var, hour_utc)); CREATE TABLE IF NOT EXISTS grid_log (id INTEGER PRIMARY KEY, ran_utc TEXT NOT NULL, status TEXT NOT NULL, detail TEXT);`); w.close(); } catch { /* ignore */ }
+
+  // Hazard feeds are fetched in the background (every 3 h) and served from memory.
+  let hazards: Hazards | null = null;
+  const refreshHazards = () => fetchHazards().then((h) => { hazards = h; }).catch(() => {});
+  refreshHazards(); setInterval(refreshHazards, 3 * 3600_000).unref();
 
   const tracks = memo(30_000, () => {
     const rows = db.prepare(`SELECT boat, boat_id, ts_utc, lat, lon FROM fixes ORDER BY boat_id, ts_utc`).all() as any[];
@@ -67,6 +73,7 @@ export function createApp(opts: { dbPath: string; webDir: string; boat: string; 
       const url = new URL(req.url ?? '/', 'http://x');
       const p = url.pathname;
       if (p === '/api/status') return json(req, res, status());
+      if (p === '/api/hazards') return json(req, res, hazards ?? { fetchedUtc: null, sources: { nga: 'unavailable', nhc: 'unavailable' }, storms: [], warnings: [], warningsTotal: 0 });
       if (p === '/api/tracks') return json(req, res, tracks());
       if (p === '/api/journey') return json(req, res, journey());
       if (p === '/api/grid/meta') return json(req, res, gridMeta(db));

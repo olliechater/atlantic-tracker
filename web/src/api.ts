@@ -13,6 +13,7 @@ export interface Status {
 }
 export interface GridSpec { latMin: number; latMax: number; lonMin: number; lonMax: number; step: number; nlat: number; nlon: number }
 export interface GridMeta { grid: GridSpec; hours: string[]; vars: string[]; latestRunUtc: string | null }
+export interface Hazards { fetchedUtc: string | null; sources: { nga: 'ok' | 'unavailable'; nhc: 'ok' | 'unavailable' }; storms: { name: string; classification: string; lat: number | null; lon: number | null; wind_kn: number | null; updated: string | null }[]; warnings: { id: string; area: string; issued: string | null; text: string; nearRoute: boolean }[]; warningsTotal: number }
 export type GridValues = (number | null)[];
 
 /** Static build (GitHub Pages): same data as plain JSON files published under data/. */
@@ -32,6 +33,7 @@ export const api = STATIC ? {
   tracks: () => j<{ boats: Track[] }>('data/tracks.json'),
   journey: () => j<Journey[]>('data/journey.json'),
   gridMeta: () => j<GridMeta>('data/grid-meta.json'),
+  hazards: () => j<Hazards>('data/hazards.json'),
   gridRange: async (vars: string[], fromHour: string, n: number) => {
     const hours = await Promise.all(Array.from({ length: n }, (_, i) =>
       j<GridHour>(hourFile(nextHour(fromHour, i)), 'default').catch(() => null)));
@@ -43,6 +45,7 @@ export const api = STATIC ? {
   tracks: () => j<{ boats: Track[] }>('api/tracks'),
   journey: () => j<Journey[]>('api/journey'),
   gridMeta: () => j<GridMeta>('api/grid/meta'),
+  hazards: () => j<Hazards>('api/hazards'),
   gridRange: (vars: string[], fromHour: string, n: number) =>
     j<{ hours: GridHour[] }>(`api/grid/range?vars=${vars.join(',')}&from=${encodeURIComponent(fromHour + ':00Z')}&n=${n}`),
   grid: (vars: string[], hour: string) =>

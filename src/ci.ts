@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync, readFileSync, appendFileSync } from 'node:fs'
 import path from 'node:path';
 import { openDb, insertFixes } from './db.ts';
 import { pollOnce } from './poll.ts';
+import { fetchHazards } from './hazards.ts';
 import { journeyWithWeather } from './weather.ts';
 import { ALL_VARS, gridMeta, getGrid, initGridTables, lastGridRun, planPastDays, refreshGrid } from './grid.ts';
 
@@ -63,7 +64,7 @@ async function restore(db: ReturnType<typeof openDb>) {
   console.log(`restored ${n} fixes, ${gh} grid hours`);
 }
 
-function exportSite(db: ReturnType<typeof openDb>) {
+async function exportSite(db: ReturnType<typeof openDb>) {
   mkdirSync(path.join(dataDir, 'grid'), { recursive: true });
   const w = (rel: string, obj: unknown) => writeFileSync(path.join(dataDir, rel), JSON.stringify(obj));
 
@@ -96,6 +97,7 @@ function exportSite(db: ReturnType<typeof openDb>) {
     lastPoll: poll ?? null, lastSuccessfulPollUtc: pollOk?.ran_utc ?? null, lastGridRun: lastGridRun(db) ?? null,
     routeWeatherRows: (db.prepare(`SELECT COUNT(*) n FROM weather_hourly`).get() as any).n, endDate: cfg.endDate ?? null, serverTimeUtc: new Date().toISOString(),
   });
+  if (!archived) w('hazards.json', await fetchHazards());
   console.log(`exported ${m.size} boats, ${rows.length} fixes, ${meta.hours.length} grid hours`);
 }
 
@@ -114,7 +116,7 @@ function exportSite(db: ReturnType<typeof openDb>) {
   }
   const db3 = openDb();
   if (archived) console.log('Race archived: no new data fetched.');
-  exportSite(db3);
+  await exportSite(db3);
   db3.close();
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `archived=${archived}\n`);
 }

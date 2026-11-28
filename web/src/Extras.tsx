@@ -1,0 +1,100 @@
+import { useEffect, useState } from 'react';
+import { api, type Hazards } from './api';
+
+/* ---------- NASA GIBS satellite layers (observations, not model output) ---------- */
+export type SatId = 'off' | 'goes' | 'imerg' | 'sst';
+const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best';
+export interface SatDef { id: SatId; label: string; step: number; latencyS: number; build(iso: string): string; maxzoom: number; fmt(iso: string): string }
+const iso10 = (s: number, step: number) => new Date(Math.floor(s / step) * step * 1000).toISOString().replace('.000Z', 'Z');
+export const SATS: SatDef[] = [
+  { id: 'goes', label: 'Clouds (GOES-East, observed)', step: 600, latencyS: 90 * 60, maxzoom: 7,
+    build: (t) => `${GIBS}/GOES-East_ABI_GeoColor/default/${t}/GoogleMapsCompatible_Level7/{z}/{y}/{x}.png`, fmt: (t) => t },
+  { id: 'imerg', label: 'Rain (NASA IMERG, observed)', step: 1800, latencyS: 26 * 3600, maxzoom: 6,
+    build: (t) => `${GIBS}/IMERG_Precipitation_Rate/default/${t}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`, fmt: (t) => t },
+  { id: 'sst', label: 'Sea temp (MUR, observed, daily)', step: 86400, latencyS: 3 * 86400, maxzoom: 7,
+    build: (t) => `${GIBS}/GHRSST_L4_MUR_Sea_Surface_Temperature/default/${t.slice(0, 10)}/GoogleMapsCompatible_Level7/{z}/{y}/{x}.png`, fmt: (t) => t.slice(0, 10) },
+];
+/** Tile URL for the selected time, clamped to the newest imagery that exists (satellites publish with a delay). */
+export function satFor(id: SatId, tSec: number, nowSec: number) {
+  const d = SATS.find((s) => s.id === id); if (!d) return null;
+  const t = Math.min(tSec, nowSec - d.latencyS);
+  const iso = iso10(t, d.step);
+  return { url: d.build(iso), maxzoom: d.maxzoom, iso: d.fmt(iso), clamped: tSec > nowSec - d.latencyS, label: d.label };
+}
+
+/* ---------- Multi-model comparison at a point (forecast/model values, never measurements) ---------- */
+const WIND = [['ecmwf_ifs025', 'ECMWF'], ['gfs_seamless', 'GFS'], ['icon_seamless', 'ICON']] as const;
+const WAVE = [['ecmwf_wam025', 'ECMWF WAM'], ['ncep_gfswave025', 'GFS Wave'], ['meteofrance_wave', 'Météo-France']] as const;
+interface Series { time: string[]; [k: string]: any }
+const cache = new Map<string, Promise<{ w: Series | null; m: Series | null }>>();
+function load(lat: number, lon: number) {
+  const key = `${lat.toFixed(1)},${lon.toFixed(1)}`;
+  let p = cache.get(key);
+  if (!p) {
+    const q = `latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&timezone=GMT&past_days=3&forecast_days=7`;
+    const j = (u: string) => fetch(u).then((r) => (r.ok ? r.json() : null)).then((x) => x?.hourly ?? null).catch(() => null);
+    p = Promise.all([
+      j(`https://api.open-meteo.com/v1/forecast?${q}&hourly=wind_speed_10m,wind_direction_10m&wind_speed_unit=kn&models=${WIND.map((m) => m[0]).join(',')}`),
+      j(`https://marine-api.open-meteo.com/v1/marine?${q}&hourly=wave_height&models=${WAVE.map((m) => m[0]).join(',')}`),
+    ]).then(([w, m]) => ({ w, m }));
+    cache.set(key, p);
+  }
+  return p;
+}
+export function ModelCompare({ lat, lon, tSec }: { lat: number; lon: number; tSec: number }) {
+  const [d, setD] = useState<{ w: Series | null; m: Series | null } | null>(null);
+  useEffect(() => { let on = true; setD(null); load(lat, lon).then((x) => on && setD(x)); return () => { on = false; }; }, [lat.toFixed(1), lon.toFixed(1)]); // eslint-disable-line
+  if (!d) return <div className="cmp-note">Loading model comparison…</div>;
+  const hour = new Date(Math.round(tSec / 3600) * 3600 * 1000).toISOString().slice(0, 13) + ':00';
+  const at = (s: Series | null, k: string) => { if (!s) return null; const i = s.time.indexOf(hour); const v = i >= 0 ? s[k]?.[i] : null; return v == null ? null : Number(v); };
+  const rows = [
+    ...WIND.map(([id, nm]) => ({ nm, a: at(d.w, `wind_speed_10m_${id}`), b: at(d.w, `wind_direction_10m_${id}`), kind: 'w' })),
+    ...WAVE.map(([id, nm]) => ({ nm, a: at(d.m, `wave_height_${id}`), b: null as number | null, kind: 'm' })),
+  ];
+  const spread = (k: string) => { const v = rows.filter((r) => r.kind === k && r.a != null).map((r) => r.a as number); return v.length > 1 ? [Math.min(...v), Math.max(...v)] : null; };
+  const sw = spread('w'), sm = spread('m');
+  if (rows.every((r) => r.a == null)) return <div className="cmp-note">No model data for this time (available about 3 days back to 7 days ahead).</div>;
+  return (
+    <div className="cmp">
+      <table><tbody>
+        {rows.map((r) => (
+          <tr key={r.kind + r.nm}><td>{r.nm}</td><td>{r.a == null ? '–' : r.kind === 'w' ? `${r.a.toFixed(0)} kn${r.b != null ? ` ${Math.round(r.b)}°` : ''}` : `${r.a.toFixed(1)} m`}</td></tr>
+        ))}
+      </tbody></table>
+      <div className="cmp-note">
+        {sw && <>Wind spread {sw[0].toFixed(0)}–{sw[1].toFixed(0)} kn. </>}{sm && <>Wave spread {sm[0].toFixed(1)}–{sm[1].toFixed(1)} m. </>}
+        Different forecast models at Hummingbird's position; a wide spread means low confidence. Model output, not measured.
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Warnings (NHC storms, NGA navigational warnings), fetched server-side ---------- */
+export function HazardsPanel() {
+  const [h, setH] = useState<Hazards | null | 'err'>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { api.hazards().then(setH).catch(() => setH('err')); }, []);
+  if (h === null) return <div className="cmp-note">Loading warnings…</div>;
+  if (h === 'err') return <div className="cmp-note warn">Warnings feed unavailable. Not an all-clear.</div>;
+  const near = h.warnings;
+  return (
+    <div className="haz">
+      <div className="haz-row"><b>Storms (NHC)</b> {h.sources.nhc === 'ok' ? (h.storms.length ? h.storms.map((s) => `${s.classification} ${s.name}${s.wind_kn ? ` ${s.wind_kn} kn` : ''}`).join(', ') : 'none active in the Atlantic') : <span className="warn">feed unavailable (not an all-clear)</span>}</div>
+      <div className="haz-row"><b>Nav warnings (NGA)</b> {h.sources.nga === 'ok'
+        ? <>{near.length} near the route <button className="lnk" onClick={() => setOpen(!open)}>{open ? 'hide' : 'show'}</button></>
+        : <span className="warn">feed unavailable (not an all-clear). <a href="https://msi.nga.mil/NavWarnings" target="_blank" rel="noreferrer">Check NGA directly</a></span>}</div>
+      {open && near.map((w) => <div key={w.id} className="haz-w"><b>{w.id}</b> {w.text}</div>)}
+      <div className="cmp-note">{h.fetchedUtc ? `Fetched ${new Date(h.fetchedUtc).toLocaleString()}. ` : ''}Informational only; for navigation use official channels.</div>
+    </div>
+  );
+}
+
+export function SargassumLinks() {
+  return (
+    <div className="cmp-note">
+      Sargassum seaweed is common in the western Atlantic. Latest outlook and satellite maps (external):{' '}
+      <a href="https://optics.marine.usf.edu/projects/SaWS.html" target="_blank" rel="noreferrer">USF Sargassum Watch</a>{' · '}
+      <a href="https://www.aoml.noaa.gov/phod/sargassum_inundation_report/" target="_blank" rel="noreferrer">NOAA AOML</a>
+    </div>
+  );
+}

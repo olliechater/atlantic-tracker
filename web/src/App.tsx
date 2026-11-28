@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, type GridMeta, type GridValues, type Journey, type Status, type Track } from './api';
 import { LAYERS, layerById, colorCss, type LayerDef } from './colors';
+import { SATS, satFor, ModelCompare, HazardsPanel, SargassumLinks, type SatId } from './Extras';
 import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
 
@@ -35,7 +36,7 @@ export default function App() {
   const [nowS, setNowS] = useState(() => Math.floor(Date.now() / 1000));
   const [T, setT] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [rate, setRate] = useState(24);
+  const [rate, setRate] = useState(6);
   const [buffering, setBuffering] = useState(false);
   const [gran, setGran] = useState<1 | 4>(4); // hours per time cell; also defines the "now" window
   const [wxErr, setWxErr] = useState(false);
@@ -52,12 +53,13 @@ export default function App() {
   const [pinned, setPinned] = useState<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
   // layers
-  const [layerId, setLayerId] = useState('wind');
+  const [layerId, setLayerId] = useState('rain');
   const [showScalar, setShowScalar] = useState(true);
   const [showNums, setShowNums] = useState(true);
+  const [satId, setSatId] = useState<SatId>('off');
   const [windParts, setWindParts] = useState(true);
   const [curParts, setCurParts] = useState(false);
-  const [isobars, setIsobars] = useState(false);
+  const [isobars, setIsobars] = useState(true);
   const [dirArrows, setDirArrows] = useState(false);
   const [showRoute, setShowRoute] = useState(true);
   const [allTracks, setAllTracks] = useState(false);
@@ -357,12 +359,13 @@ export default function App() {
   const latest = status?.latestFixUtc ? Date.parse(status.latestFixUtc) / 1000 : null;
   const stepS = gran * HOUR, offS = tzOff(nowS);
   const cellOf = (t: number) => Math.floor((t + offS) / stepS);
+  const sat = satId === 'off' ? null : satFor(satId, tEff, Math.floor(Date.now() / 1000));
   const isNow = live || cellOf(tEff) === cellOf(nowS); // selected time falls in the current 1h / 4h window
   const label = isNow ? 'NOW' : tEff > nowS ? 'FORECAST' : 'REPLAY';
 
   return (
     <div className={`app d-${drawer ?? 'none'}`}>
-      <MapView ref={mapRef} fleet={fleetPts} showFleet={showFleet || mode === 'fleet'} hbTrack={hbTrack} allTracks={otherTracks}
+      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet || mode === 'fleet'} hbTrack={hbTrack} allTracks={otherTracks}
         route={route} showRoute={showRoute} layer={layer} grid={g} scalar={scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
         pressure={gd?.pressure_hpa ?? null} showIsobars={isobars && gridAvailable} dirArrows={arrows}
         windField={gridAvailable ? windField : null} currentField={gridAvailable ? currentField : null}
@@ -417,7 +420,15 @@ export default function App() {
           <label className={layer.dir ? '' : 'dis'}><input type="checkbox" disabled={!layer.dir} checked={dirArrows} onChange={(e) => setDirArrows(e.target.checked)} /> Direction arrows</label>
           <label><input type="checkbox" checked={showRoute} onChange={(e) => setShowRoute(e.target.checked)} /> Route weather</label>
         </div>
+        <label className="row"><span>Satellite</span>
+          <select value={satId} onChange={(e) => setSatId(e.target.value as SatId)}><option value="off">Off</option>{SATS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
+        </label>
+        {sat && <div className="lnote">Satellite observation (NASA GIBS), image time {sat.iso}{sat.clamped ? ' UTC, newest available (imagery lags real time)' : ' UTC'}.</div>}
         <Legend layer={layer} />
+        <div className="wx-h">Warnings</div>
+        <HazardsPanel />
+        <div className="wx-h">Sargassum</div>
+        <SargassumLinks />
         <div className="src">
           {gridAvailable
             ? <><b>Map overlay:</b> current forecast model (latest run{gridData?.run ? ` ${fmtLocal(Date.parse(gridData.run) / 1000)}` : ''}), not measured.</>
@@ -440,6 +451,7 @@ export default function App() {
               <tr><td>Heading</td><td>{derived ? `${Math.round(derived.cog)}° ${compass(derived.cog)}` : 'n/a'} {derived && <i className="calc">course made good</i>}</td></tr>
               <tr><td>Reports</td><td>{selTrack.pts.length} stored</td></tr>
             </tbody></table>
+            {selBoat.hb && <><div className="wx-h">Model comparison</div><ModelCompare lat={selBoat.lat} lon={selBoat.lon} tSec={tEff} /></>}
             {selBoat.hb && <WxPanel journey={journey} idx={jIdx} pinned={pinned} setPinned={setPinned} tEff={tEff} />}
             <div className="note">YB provides position only. Speed and heading are derived from consecutive reports and are not instrument data.</div>
           </>
