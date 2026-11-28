@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, type GridMeta, type GridValues, type Journey, type Status, type Track } from './api';
 import { LAYERS, layerById, colorCss, type LayerDef } from './colors';
-import { SATS, satFor, ModelCompare, HazardsPanel, SargassumLinks, type SatId } from './Extras';
+import { SATS, satFor, ModelCompare, HazardsPanel, type SatId } from './Extras';
 import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
 
@@ -428,8 +428,6 @@ export default function App() {
         <Legend layer={layer} />
         <div className="wx-h">Warnings</div>
         <HazardsPanel />
-        <div className="wx-h">Sargassum</div>
-        <SargassumLinks />
         <div className="src">
           {gridAvailable
             ? <><b>Map overlay:</b> current forecast model (latest run{gridData?.run ? ` ${fmtLocal(Date.parse(gridData.run) / 1000)}` : ''}), not measured.</>

@@ -88,13 +88,3 @@ export function HazardsPanel() {
     </div>
   );
 }
-
-export function SargassumLinks() {
-  return (
-    <div className="cmp-note">
-      Sargassum seaweed is common in the western Atlantic. Latest outlook and satellite maps (external):{' '}
-      <a href="https://optics.marine.usf.edu/projects/SaWS.html" target="_blank" rel="noreferrer">USF Sargassum Watch</a>{' · '}
-      <a href="https://www.aoml.noaa.gov/phod/sargassum_inundation_report/" target="_blank" rel="noreferrer">NOAA AOML</a>
-    </div>
-  );
-}
