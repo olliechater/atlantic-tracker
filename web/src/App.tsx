@@ -518,7 +518,7 @@ export default function App() {
         })()}
         <TimeStrips tMin={tMin} tMax={tMax} tEff={tEff} nowS={nowS} pings={fixTimes}
           onPick={(t) => { setPlaying(false); setT(Math.min(Math.max(t, tMin), tMax)); }} />
-        {tEff > nowS && <div className="tl-note">Forecast time: weather is model forecast; boats stay at their last reported position — positions are never predicted.</div>}
+        {tEff > nowS && <div className="tl-note">Forecast: model weather. Boats stay at last report, never predicted.</div>}
       </footer>
 
     </div>
