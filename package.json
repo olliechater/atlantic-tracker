@@ -1,0 +1,16 @@
+{
+  "name": "atlantic-race-tracker-pipeline",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "poll": "node --no-warnings --experimental-strip-types src/poll.ts",
+    "poll:loop": "node --no-warnings --experimental-strip-types src/poll.ts --loop",
+    "weather": "node --no-warnings --experimental-strip-types src/weather.ts",
+    "start": "node --no-warnings --experimental-strip-types src/run.ts",
+    "probe": "node --no-warnings --experimental-strip-types src/probe.ts",
+    "probe2": "node --no-warnings --experimental-strip-types src/probe2.ts",
+    "test": "node --no-warnings --experimental-strip-types --test test/pipeline.test.ts test/grid.test.ts"
+  }
+}

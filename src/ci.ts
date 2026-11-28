@@ -1,0 +1,116 @@
+/**
+ * Static-site updater for GitHub Actions (free hosting, no always-on server).
+ *   node --experimental-strip-types src/ci.ts <siteDir> [siteUrl]
+ * The previously published site is the only persistent state: it is downloaded, merged with fresh YB positions
+ * and a fresh weather grid, and re-exported as plain JSON files under <siteDir>/data/.
+ */
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { openDb, insertFixes } from './db.ts';
+import { pollOnce } from './poll.ts';
+import { journeyWithWeather } from './weather.ts';
+import { ALL_VARS, gridMeta, getGrid, initGridTables, lastGridRun, planPastDays, refreshGrid } from './grid.ts';
+
+const outDir = process.argv[2] ?? 'site';
+const siteUrl = (process.argv[3] ?? '').replace(/\/$/, '');
+const cfg = JSON.parse(readFileSync('config.json', 'utf8')) as { boat: string };
+const dataDir = path.join(outDir, 'data');
+const hourFile = (h: string) => h.replace(/:/g, '-') + '.json';
+
+async function getPrev<T>(rel: string, required = false): Promise<T | null> {
+  if (!siteUrl) return null;
+  const r = await fetch(`${siteUrl}/data/${rel}?t=${Date.now()}`);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`restore ${rel}: HTTP ${r.status}`); // never publish over good data with a partial restore
+  return r.json() as Promise<T>;
+}
+
+async function restore(db: ReturnType<typeof openDb>) {
+  initGridTables(db);
+  const tracks = await getPrev<{ boats: { id: string; name: string; pts: [number, number, number][] }[] }>('tracks.json');
+  if (!tracks) { console.log('no previous site data: starting fresh'); return; }
+  let n = 0;
+  for (const b of tracks.boats) {
+    n += insertFixes(db, b.pts.map(([t, lat, lon]) => ({ boat: b.name, boatId: b.id, tsUtc: new Date(t * 1000).toISOString(), lat, lon })));
+  }
+  const wc = await getPrev<{ hourly: any[]; fetchLog: any[] }>('weather-cache.json');
+  if (wc) {
+    const h = db.prepare(`INSERT OR IGNORE INTO weather_hourly VALUES (?,?,?,?,?,?,?)`);
+    const f = db.prepare(`INSERT OR IGNORE INTO weather_fetch_log VALUES (?,?,?,?,?,?,?)`);
+    db.exec('BEGIN');
+    for (const r of wc.hourly) h.run(r.source, r.kind, r.cell_lat, r.cell_lon, r.hour_utc, r.vars_json, r.fetched_utc);
+    for (const r of wc.fetchLog) f.run(r.source, r.cell_lat, r.cell_lon, r.day_utc, r.status, r.detail, r.attempted_utc);
+    db.exec('COMMIT');
+  }
+  const meta = await getPrev<{ hours: string[]; latestRunUtc: string | null }>('grid-meta.json');
+  let gh = 0;
+  if (meta) {
+    const ins = db.prepare(`INSERT OR REPLACE INTO grid_hourly VALUES (?,?,?,?)`);
+    const queue = [...meta.hours];
+    const worker = async () => {
+      for (let h = queue.shift(); h; h = queue.shift()) {
+        const g = await getPrev<{ hour: string; runUtc: string | null; data: Record<string, unknown> }>(`grid/${hourFile(h)}`);
+        if (!g) continue;
+        for (const [v, arr] of Object.entries(g.data)) if (arr) ins.run(v, g.hour, g.runUtc ?? meta.latestRunUtc ?? new Date().toISOString(), JSON.stringify(arr));
+        gh++;
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, worker));
+    if (meta.latestRunUtc) db.prepare(`INSERT INTO grid_log (ran_utc, status, detail) VALUES (?,?,?)`).run(meta.latestRunUtc, 'ok', 'restored');
+  }
+  console.log(`restored ${n} fixes, ${gh} grid hours`);
+}
+
+function exportSite(db: ReturnType<typeof openDb>) {
+  mkdirSync(path.join(dataDir, 'grid'), { recursive: true });
+  const w = (rel: string, obj: unknown) => writeFileSync(path.join(dataDir, rel), JSON.stringify(obj));
+
+  const rows = db.prepare(`SELECT boat, boat_id, ts_utc, lat, lon FROM fixes ORDER BY boat_id, ts_utc`).all() as any[];
+  const m = new Map<string, { id: string; name: string; pts: [number, number, number][] }>();
+  for (const r of rows) {
+    const key = r.boat_id || r.boat; let b = m.get(key);
+    if (!b) m.set(key, (b = { id: key, name: r.boat, pts: [] }));
+    const t = Math.floor(Date.parse(r.ts_utc) / 1000); const last = b.pts[b.pts.length - 1];
+    if (last && last[0] === t) continue;
+    b.pts.push([t, Math.round(r.lat * 1e5) / 1e5, Math.round(r.lon * 1e5) / 1e5]);
+  }
+  w('tracks.json', { boats: [...m.values()] });
+  w('journey.json', journeyWithWeather(db, cfg.boat));
+
+  const meta = gridMeta(db);
+  w('grid-meta.json', meta);
+  for (const h of meta.hours) w(`grid/${hourFile(h)}`, getGrid(db, ALL_VARS, h + ':00Z'));
+  w('weather-cache.json', {
+    hourly: db.prepare(`SELECT * FROM weather_hourly`).all(),
+    fetchLog: db.prepare(`SELECT * FROM weather_fetch_log`).all(),
+  });
+
+  const last = db.prepare(`SELECT MAX(ts_utc) t, COUNT(*) n FROM fixes`).get() as any;
+  const poll = db.prepare(`SELECT ran_utc, status FROM poll_log ORDER BY id DESC LIMIT 1`).get() as any;
+  const pollOk = db.prepare(`SELECT ran_utc FROM poll_log WHERE status='ok' ORDER BY id DESC LIMIT 1`).get() as any;
+  const hb = db.prepare(`SELECT boat_id FROM fixes WHERE boat=? LIMIT 1`).get(cfg.boat) as any;
+  w('status.json', {
+    boat: cfg.boat, boatId: hb?.boat_id || cfg.boat, latestFixUtc: last?.t ?? null, fixes: last?.n ?? 0,
+    lastPoll: poll ?? null, lastSuccessfulPollUtc: pollOk?.ran_utc ?? null, lastGridRun: lastGridRun(db) ?? null,
+    routeWeatherRows: (db.prepare(`SELECT COUNT(*) n FROM weather_hourly`).get() as any).n, serverTimeUtc: new Date().toISOString(),
+  });
+  console.log(`exported ${m.size} boats, ${rows.length} fixes, ${meta.hours.length} grid hours`);
+}
+
+{
+  const db = openDb();
+  await restore(db);
+  db.close();
+  if (!process.env.CI_SKIP_FETCH) {
+    await pollOnce();                                   // positions + route weather (writes into the same DB)
+    const db2 = openDb();
+    try {
+      const r = await refreshGrid(db2, undefined, { pastDays: planPastDays(db2), pauseMs: 4000 });
+      console.log('weather grid:', r.hours, 'hours', r.problems.length ? r.problems : '');
+    } catch (e: any) { console.error('weather grid failed:', e?.message ?? e); }
+    db2.close();
+  }
+  const db3 = openDb();
+  exportSite(db3);
+  db3.close();
+}

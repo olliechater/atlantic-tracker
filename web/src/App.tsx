@@ -1,0 +1,579 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { api, type GridMeta, type GridValues, type Journey, type Status, type Track } from './api';
+import { LAYERS, layerById, colorCss, type LayerDef } from './colors';
+import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
+import { bearing, currentUV, haversineNm, windUV } from './geo';
+
+const STALE_S = 8 * 3600;
+const HOUR = 3600;
+const isTouch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+
+/** All times are shown in the viewer's own timezone (device setting); data stays UTC underneath. */
+const fmtLocal = (s: number, tz = true) => new Date(s * 1000).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', ...(tz ? { timeZoneName: 'short' as const } : {}) });
+const fmtDateL = (s: number) => new Date(s * 1000).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+const fmtTimeL = (s: number) => new Date(s * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+const tzOff = (s: number) => -new Date(s * 1000).getTimezoneOffset() * 60; // seconds east of UTC at that moment
+const fmtAgo = (s: number) => { const a = Math.max(0, Math.round(s / 60)); return a < 90 ? `${a} min ago` : a < 48 * 60 ? `${Math.round(a / 60)} h ago` : `${Math.round(a / 1440)} d ago`; };
+const compass = (d: number) => ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'][Math.round(d / 22.5) % 16];
+const fmtPos = (lat: number, lon: number) => `${Math.abs(lat).toFixed(3)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(3)}°${lon >= 0 ? 'E' : 'W'}`;
+const hourIso = (s: number) => new Date(Math.floor(s / HOUR) * HOUR * 1000).toISOString().slice(0, 13) + ':00';
+
+/** index of last point with t <= time, or -1 */
+function lastAtOrBefore(pts: [number, number, number][], t: number) {
+  let lo = 0, hi = pts.length - 1, r = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (pts[m][0] <= t) { r = m; lo = m + 1; } else hi = m - 1; }
+  return r;
+}
+
+export default function App() {
+  const mapRef = useRef<MapHandle>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [tracks, setTracks] = useState<Track[]>([]);
+  const [journey, setJourney] = useState<Journey[]>([]);
+  const [meta, setMeta] = useState<GridMeta | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [nowS, setNowS] = useState(() => Math.floor(Date.now() / 1000));
+  const [T, setT] = useState<number | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [rate, setRate] = useState(24);
+  const [buffering, setBuffering] = useState(false);
+  const [gran, setGran] = useState<1 | 4>(4); // hours per time cell; also defines the "now" window
+  const [wxErr, setWxErr] = useState(false);
+  const [bgLoad, setBgLoad] = useState<{ done: number; total: number } | null>(null);
+  const gHourRef = useRef('');
+  const [retry, setRetry] = useState(0);
+  const [wxLoad, setWxLoad] = useState<{ done: number; total: number } | null>(null);
+  const metaRef = useRef<GridMeta | null>(null);
+  const neededRef = useRef<string[]>([]);
+  const [mode, setMode] = useState<'fleet' | 'hb'>('fleet');
+  const [sel, setSel] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [drawer, setDrawer] = useState<null | 'fleet' | 'wx' | 'info'>(null);
+  const [pinned, setPinned] = useState<number | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  // layers
+  const [layerId, setLayerId] = useState('wind');
+  const [showScalar, setShowScalar] = useState(true);
+  const [windParts, setWindParts] = useState(true);
+  const [curParts, setCurParts] = useState(false);
+  const [isobars, setIsobars] = useState(false);
+  const [dirArrows, setDirArrows] = useState(false);
+  const [showRoute, setShowRoute] = useState(true);
+  const [allTracks, setAllTracks] = useState(false);
+  const [showFleet, setShowFleet] = useState(true);
+  const [follow, setFollow] = useState(true);
+  const layer = layerById(layerId);
+
+  /* ---------- data loading ---------- */
+  const loadAll = useCallback(async () => {
+    try {
+      const [s, t, j] = await Promise.all([api.status(), api.tracks(), api.journey()]);
+      setStatus(s); setTracks(t.boats); setJourney(j); setErr(null);
+    } catch (e: any) { setErr(String(e?.message ?? e)); }
+  }, []);
+  useEffect(() => { loadAll(); api.gridMeta().then(setMeta).catch(() => {}); }, [loadAll]);
+  const refreshing = !!status?.gridRefresh?.running;
+  useEffect(() => {
+    if (!refreshing) return;
+    const id = setInterval(() => api.status().then((s) => { setStatus(s); if (!s.gridRefresh?.running) api.gridMeta().then(setMeta).catch(() => {}); }).catch(() => {}), 3000);
+    return () => clearInterval(id);
+  }, [refreshing]);
+  useEffect(() => {
+    const id = setInterval(async () => {
+      setNowS(Math.floor(Date.now() / 1000));
+      try {
+        const s = await api.status();
+        setStatus((old) => { if (!old || old.latestFixUtc !== s.latestFixUtc || old.lastSuccessfulPollUtc !== s.lastSuccessfulPollUtc) loadAll(); return s; });
+        setErr(null);
+      } catch (e: any) { setErr('Server unreachable'); }
+    }, 30_000);
+    const g = setInterval(() => api.gridMeta().then(setMeta).catch(() => {}), 10 * 60_000);
+    return () => { clearInterval(id); clearInterval(g); };
+  }, [loadAll]);
+
+  const hbId = status?.boatId ?? null;
+  const hb = useMemo(() => tracks.find((t) => t.id === hbId) ?? tracks.find((t) => t.name === 'Hummingbird') ?? null, [tracks, hbId]);
+  useEffect(() => { if (hb && sel === null) setSel(hb.id); }, [hb, sel]);
+
+  /* ---------- time ---------- */
+  const gridEnd = meta?.hours.length ? Date.parse(meta.hours[meta.hours.length - 1] + ':00Z') / 1000 : nowS;
+  const tMin = hb?.pts[0]?.[0] ?? nowS - 6 * 86400;
+  const tMax = Math.max(nowS, gridEnd);
+  const tEff = Math.min(T ?? nowS, tMax);
+  const live = T === null;
+  const tAge = Math.min(tEff, nowS); // staleness is measured to "now" at most: positions are never projected into the future
+  useEffect(() => {
+    if (!playing) return;
+    const id = setInterval(() => setT((cur) => {
+      const next = (cur ?? tMin) + rate * HOUR * 0.1;
+      if (next >= tMax) { setPlaying(false); return tMax; }
+      // wait (buffer) rather than race ahead of weather that hasn't loaded yet
+      const nh = hourIso(next);
+      const have = cache.current.get(nh);
+      if (metaRef.current?.hours.includes(nh) && neededRef.current.some((v) => !have || !(v in have))) { setBuffering(true); return cur; }
+      setBuffering(false);
+      return next;
+    }), 100);
+    return () => clearInterval(id);
+  }, [playing, rate, tMin, tMax]);
+  useEffect(() => { if (!playing) setBuffering(false); }, [playing]);
+  /* Step through Hummingbird's own tracker pings, first to last. */
+  // Steps: from ping 336 onwards every ping; before that, the ping closest to each 4 h mark.
+  const FULL_FROM = 336; // 1-based ping number
+  const { fixTimes, stepPingNo } = useMemo(() => {
+    const all = (hb?.pts ?? []).map((p) => p[0]);
+    const cut = Math.min(FULL_FROM - 1, all.length); // all[0..cut) are the sparse part
+    const idx: number[] = [];
+    if (cut > 0) {
+      const t0 = all[0], tEnd = all[cut - 1];
+      for (let m = t0; m <= tEnd + 1; m += 4 * 3600) {
+        let best = 0; for (let i = 0; i < cut; i++) if (Math.abs(all[i] - m) < Math.abs(all[best] - m)) best = i;
+        if (idx[idx.length - 1] !== best) idx.push(best);
+      }
+    }
+    for (let i = cut; i < all.length; i++) idx.push(i);
+    return { fixTimes: idx.map((i) => all[i]), stepPingNo: idx.map((i) => i + 1) };
+  }, [hb]);
+  const pingIdx = useMemo(() => { let lo = 0, hi = fixTimes.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (fixTimes[m] <= tEff + 0.5) { r = m; lo = m + 1; } else hi = m - 1; } return r; }, [fixTimes, tEff]);
+  const gotoPing = (i: number) => { if (!fixTimes.length) return; setPlaying(false); setT(fixTimes[Math.min(Math.max(i, 0), fixTimes.length - 1)]); };
+  const stepPing = (n: number) => {
+    // from a time between pings, "next" goes to the following ping and "previous" to the one just before the current time
+    const exact = pingIdx >= 0 && Math.abs(fixTimes[pingIdx] - tEff) < 1;
+    gotoPing(n > 0 ? pingIdx + n : (exact ? pingIdx + n : pingIdx + n + 1));
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      const n = e.shiftKey ? 10 : 1;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); stepPing(-n); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); stepPing(n); }
+      else if (e.key === 'Home') { e.preventDefault(); gotoPing(0); }
+      else if (e.key === 'End') { e.preventDefault(); gotoPing(fixTimes.length - 1); }
+      else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+    };
+    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
+  });
+  const togglePlay = () => { if (playing) return setPlaying(false); if (T === null || tEff >= tMax - 60) setT(tMin); setPlaying(true); };
+
+  /* ---------- derived fleet state ---------- */
+  const fleetAt = useMemo(() => tracks.map((tr) => {
+    const i = lastAtOrBefore(tr.pts, tEff);
+    if (i < 0) return null;
+    const [t, lat, lon] = tr.pts[i];
+    return { id: tr.id, name: tr.name, lat, lon, t, stale: tAge - t > STALE_S, hb: tr.id === hb?.id, sel: tr.id === sel, i };
+  }).filter((x): x is NonNullable<typeof x> => !!x), [tracks, tEff, tAge, hb, sel]);
+  const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => mode === 'fleet' || showFleet || b.hb || b.sel).map(({ i, ...b }) => b), [fleetAt, mode, showFleet]);
+
+  const hbTrack = useMemo<[number, number][]>(() => {
+    if (!hb) return []; const i = lastAtOrBefore(hb.pts, tEff);
+    return hb.pts.slice(0, i + 1).map(([, la, lo]) => [la, lo]);
+  }, [hb, tEff]);
+  const otherTracks = useMemo<[number, number][][]>(() => {
+    if (!allTracks) return [];
+    return tracks.filter((t) => t.id !== hb?.id).map((t) => t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo])).filter((t) => t.length > 1);
+  }, [allTracks, tracks, hb, Math.floor(tEff / 1800)]); // eslint-disable-line
+
+  const jIdx = useMemo(() => { let r = -1; for (let i = 0; i < journey.length; i++) { if (Date.parse(journey[i].ts_utc) / 1000 <= tEff) r = i; else break; } return r; }, [journey, tEff]);
+  const route: RoutePt[] = useMemo(() => {
+    const out: RoutePt[] = []; const dkey = layer.dir ?? 'wind_dir_deg'; const kind = layer.dir ? layer.dirKind : 'from';
+    for (let i = 0; i <= jIdx; i++) {
+      const w = journey[i].weather; const v = w?.[layer.v]; const d = w?.[dkey];
+      out.push({ idx: i, lat: journey[i].lat, lon: journey[i].lon, v: v == null ? null : v, rot: d == null ? null : (kind === 'from' ? d + 180 : d) % 360 });
+    }
+    return out;
+  }, [journey, jIdx, layer]);
+
+  /* ---------- grid overlays ---------- */
+  const gHour = hourIso(tEff);
+  const gridAvailable = !!meta?.hours.includes(gHour);
+  const needed = useMemo(() => {
+    const s = new Set<string>();
+    if (showScalar) s.add(layer.v);
+    if (dirArrows && layer.dir) s.add(layer.dir);
+    if (windParts) { s.add('wind_speed_kn'); s.add('wind_dir_deg'); }
+    if (curParts) { s.add('current_speed_kn'); s.add('current_dir_deg'); }
+    if (isobars) s.add('pressure_hpa');
+    return [...s].sort();
+  }, [layer, showScalar, dirArrows, windParts, curParts, isobars]);
+  metaRef.current = meta; neededRef.current = needed;
+  const cache = useRef(new Map<string, Record<string, GridValues | null>>());
+  const [gridData, setGridData] = useState<{ hour: string; data: Record<string, GridValues | null>; run: string | null } | null>(null);
+  useEffect(() => {
+    if (!meta || !gridAvailable || !needed.length) { setGridData(null); return; }
+    let cancelled = false;
+    const id = setTimeout(async () => {
+      const have = cache.current.get(gHour) ?? {};
+      const missing = needed.filter((v) => !(v in have));
+      let run = gridData?.hour === gHour ? gridData.run : null;
+      if (missing.length) {
+        try {
+          const r = await api.grid(missing, gHour);
+          Object.assign(have, r.data); cache.current.set(gHour, have); run = r.runUtc ?? run;
+          if (cache.current.size > 1200) cache.current.delete(cache.current.keys().next().value!);
+        } catch { return; }
+      }
+      if (!cancelled) setGridData({ hour: gHour, data: have, run });
+    }, 0);
+    return () => { cancelled = true; clearTimeout(id); };
+  }, [meta, gridAvailable, gHour, needed.join(',')]); // eslint-disable-line
+  // Prefetch the hours just ahead (more while playing fast) so replay never waits on the network.
+  useEffect(() => {
+    if (!meta || !needed.length) return;
+    let cancelled = false;
+    const ahead = playing ? Math.min(Math.max(Math.round(rate * 12), 24), 144) : 12;
+    const want: string[] = [];
+    for (let i = playing ? 0 : -6; i <= ahead; i++) {
+      const h = new Date(Date.parse(gHour + ':00Z') + i * 3600_000).toISOString().slice(0, 13) + ':00';
+      if (!meta.hours.includes(h)) continue;
+      const have = cache.current.get(h);
+      if (needed.some((v) => !have || !(v in have))) want.push(h);
+    }
+    setWxErr(false);
+    let doneH = 0; setWxLoad(want.length > 4 ? { done: 0, total: want.length } : null);
+    (async () => {
+      let i = 0;
+      while (i < want.length && !cancelled) {
+        let j = i; while (j + 1 < want.length && j - i < 47 && Date.parse(want[j + 1] + ':00Z') - Date.parse(want[j] + ':00Z') === 3600_000) j++;
+        try {
+          const r = await api.gridRange(needed, want[i], j - i + 1);
+          if (cancelled) return;
+          for (const x of r.hours) {
+            if (!x.data) continue;
+            const h = x.hour;
+            cache.current.set(h, Object.assign(cache.current.get(h) ?? {}, x.data));
+          }
+          doneH += r.hours.length; if (want.length > 4) setWxLoad({ done: Math.min(doneH, want.length), total: want.length });
+        } catch {
+          // Range endpoint unavailable (older server) or a hiccup: fall back to one hour at a time.
+          let failed = false;
+          for (let k = i; k <= j && !cancelled; k++) {
+            try {
+              const r = await api.grid(needed, want[k]);
+              cache.current.set(want[k], Object.assign(cache.current.get(want[k]) ?? {}, r.data));
+              doneH++; if (want.length > 4) setWxLoad({ done: Math.min(doneH, want.length), total: want.length });
+            } catch { failed = true; break; }
+          }
+          if (cancelled) return;
+          if (failed) { setWxLoad(null); setWxErr(true); return; }
+        }
+        i = j + 1;
+      }
+      if (!cancelled) setWxLoad(null);
+    })();
+    return () => { cancelled = true; };
+  }, [meta, gHour, needed.join(','), playing, rate, retry]); // eslint-disable-line
+  // Background download of the whole weather timeline (nearest hours first), so scrubbing/replay never waits.
+  gHourRef.current = gHour;
+  useEffect(() => {
+    if (!meta || !needed.length) { setBgLoad(null); return; }
+    let cancelled = false;
+    const all = meta.hours;
+    const missing = (h: string) => { const have = cache.current.get(h); return needed.some((v) => !have || !(v in have)); };
+    const total = all.filter(missing).length;
+    if (!total) { setBgLoad(null); return; }
+    let done = 0; setBgLoad({ done: 0, total });
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    (async () => {
+      await sleep(1500); // let the screen and the hours right around the playhead load first
+      const chunk = 24;
+      const fetchRun = async (i0: number, i1: number) => { // inclusive indexes into `all`
+        const want = all.slice(i0, i1 + 1).filter(missing); if (!want.length) return true;
+        try {
+          const r = await api.gridRange(needed, all[i0], i1 - i0 + 1);
+          for (const x of r.hours) if (x.data) cache.current.set(x.hour, Object.assign(cache.current.get(x.hour) ?? {}, x.data));
+          done += want.length; if (!cancelled) setBgLoad({ done: Math.min(done, total), total });
+          return true;
+        } catch { return false; }
+      };
+      const cur = Math.max(0, all.indexOf(gHourRef.current));
+      for (let i = cur; i < all.length && !cancelled; i += chunk) { if (!(await fetchRun(i, Math.min(i + chunk - 1, all.length - 1)))) { await sleep(5000); } await sleep(120); }
+      for (let i = cur - 1; i >= 0 && !cancelled; i -= chunk) { if (!(await fetchRun(Math.max(i - chunk + 1, 0), i))) { await sleep(5000); } await sleep(120); }
+      if (!cancelled) setBgLoad(null);
+    })();
+    return () => { cancelled = true; };
+  }, [meta, needed.join(',')]); // eslint-disable-line
+  useEffect(() => { if (!wxErr) return; const id = setTimeout(() => setRetry((n) => n + 1), 6000); return () => clearTimeout(id); }, [wxErr]);
+  const gd = gridData && gridData.hour === gHour ? gridData.data : null;
+  const scalar = gd?.[layer.v] ?? null;
+  const g = meta?.grid ?? null;
+  const windField = useMemo(() => {
+    const s = gd?.wind_speed_kn, d = gd?.wind_dir_deg;
+    if (!windParts || !g || !s || !d) return null;
+    const { u, v } = windUV(s, d);
+    return { u, v, grid: g, stops: layerById('wind').stops, pxPerFrame: 0.1, count: isTouch ? 1400 : 3200, hist: 10, width: 1.2 };
+  }, [gd?.wind_speed_kn, gd?.wind_dir_deg, windParts, g]);
+  const currentField = useMemo(() => {
+    const s = gd?.current_speed_kn, d = gd?.current_dir_deg;
+    if (!curParts || !g || !s || !d) return null;
+    const { u, v } = currentUV(s, d);
+    return { u, v, grid: g, stops: layerById('current').stops, pxPerFrame: 1.4, count: isTouch ? 1000 : 2200, hist: 12, width: 1.5 };
+  }, [gd?.current_speed_kn, gd?.current_dir_deg, curParts, g]);
+  const arrows = useMemo(() => {
+    if (!dirArrows || !layer.dir || !g || !gd?.[layer.dir] || !scalar) return [];
+    const dir = gd[layer.dir]!; const out: { lat: number; lon: number; rot: number }[] = [];
+    for (let i = 0; i < g.nlat; i += 2) for (let j = 0; j < g.nlon; j += 2) {
+      const k = i * g.nlon + j; const d = dir[k]; if (d == null || scalar[k] == null) continue;
+      out.push({ lat: g.latMin + i * g.step, lon: g.lonMin + j * g.step, rot: layer.dirKind === 'from' ? (d + 180) % 360 : d });
+    }
+    return out;
+  }, [dirArrows, layer, g, gd, scalar]);
+
+  /* ---------- camera ---------- */
+  const fitFleet = () => mapRef.current?.fitBoats(fleetAt.map((b) => [b.lat, b.lon]), 6);
+  const goHb = () => { const b = fleetAt.find((x) => x.hb); if (b) mapRef.current?.flyTo(b.lat, b.lon, 5.5); };
+  const fitRoute = () => { if (hb) mapRef.current?.fitBoats(hb.pts.map(([, la, lo]) => [la, lo]), 7); };
+  const didFit = useRef(false);
+  useEffect(() => { if (mapReady && fleetAt.length && !didFit.current) { didFit.current = true; setTimeout(fitFleet, 300); } }, [mapReady, fleetAt.length]); // eslint-disable-line
+  const hbNow = fleetAt.find((b) => b.hb);
+  useEffect(() => { if (mode === 'hb' && follow && hbNow) mapRef.current?.flyTo(hbNow.lat, hbNow.lon, undefined); }, [mode, follow, hbNow?.t]); // eslint-disable-line
+  const setModeAndGo = (m: 'fleet' | 'hb') => { setMode(m); if (m === 'fleet') { setShowFleet(true); setTimeout(fitFleet, 50); } else { setSel(hb?.id ?? null); setShowRoute(true); goHb(); } };
+
+  const pickBoat = (id: string) => { setSel(id); setDrawer('info'); };
+  const pickFix = (idx: number) => { const j = journey[idx]; if (!j) return; setPlaying(false); setT(Date.parse(j.ts_utc) / 1000); setSel(hb?.id ?? null); setDrawer('info'); };
+  const jumpTo = (id: string) => { const b = fleetAt.find((x) => x.id === id); setSel(id); if (b) mapRef.current?.flyTo(b.lat, b.lon, Math.max(5, 0)); setDrawer(null); };
+
+  /* ---------- panels ---------- */
+  const selBoat = fleetAt.find((b) => b.id === sel) ?? null;
+  const selTrack = tracks.find((t) => t.id === sel) ?? null;
+  const derived = useMemo(() => {
+    if (!selBoat || !selTrack || selBoat.i < 1) return null;
+    const a = selTrack.pts[selBoat.i - 1], b = selTrack.pts[selBoat.i]; const hrs = (b[0] - a[0]) / 3600;
+    if (hrs <= 0 || hrs > 24) return null;
+    return { sog: haversineNm([a[1], a[2]], [b[1], b[2]]) / hrs, cog: bearing([a[1], a[2]], [b[1], b[2]]), hrs };
+  }, [selBoat, selTrack]);
+  const list = useMemo(() => fleetAt.filter((b) => b.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => (a.hb ? -1 : b.hb ? 1 : a.name.localeCompare(b.name))), [fleetAt, search]);
+
+  const latest = status?.latestFixUtc ? Date.parse(status.latestFixUtc) / 1000 : null;
+  const stepS = gran * HOUR, offS = tzOff(nowS);
+  const cellOf = (t: number) => Math.floor((t + offS) / stepS);
+  const isNow = live || cellOf(tEff) === cellOf(nowS); // selected time falls in the current 1h / 4h window
+  const label = isNow ? 'NOW' : tEff > nowS ? 'FORECAST' : 'REPLAY';
+
+  return (
+    <div className={`app d-${drawer ?? 'none'}`}>
+      <MapView ref={mapRef} fleet={fleetPts} showFleet={showFleet || mode === 'fleet'} hbTrack={hbTrack} allTracks={otherTracks}
+        route={route} showRoute={showRoute} layer={layer} grid={g} scalar={scalar} showScalar={showScalar && gridAvailable}
+        pressure={gd?.pressure_hpa ?? null} showIsobars={isobars && gridAvailable} dirArrows={arrows}
+        windField={gridAvailable ? windField : null} currentField={gridAvailable ? currentField : null}
+        onPickBoat={pickBoat} onPickFix={pickFix} onReady={() => setMapReady(true)} />
+
+      <header className="topbar">
+        <button className="iconbtn only-mobile" onClick={() => setDrawer(drawer === 'fleet' ? null : 'fleet')} aria-label="Boats">☰</button>
+        <div className="seg">
+          <button className={mode === 'fleet' ? 'on' : ''} onClick={() => setModeAndGo('fleet')}>Fleet</button>
+          <button className={mode === 'hb' ? 'on' : ''} onClick={() => setModeAndGo('hb')}>Hummingbird</button>
+        </div>
+        <div className="zooms">
+          <button onClick={fitFleet} title="Zoom to fleet">Fleet ⤢</button>
+          <button onClick={goHb} title="Zoom to Hummingbird">🐦 Zoom</button>
+          <button onClick={fitRoute} title="Whole route" className="hide-xs">Route</button>
+        </div>
+        <div className="statuschip" title={status ? `Last successful poll ${status.lastSuccessfulPollUtc ?? 'never'}` : ''}>
+          {err ? <span className="bad">⚠ {err}</span> : latest ? <>Positions {fmtAgo(nowS - latest)}</> : 'Loading…'}
+        </div>
+      </header>
+
+      <aside className="sidebar">
+        <div className="sb-head"><h1>Atlantic Race Tracker</h1><div className="sub">ARC 2026 · Las Palmas → Rodney Bay</div></div>
+        <input className="search" placeholder={`Search ${fleetAt.length} boats…`} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="opts">
+          <label><input type="checkbox" checked={showFleet} onChange={(e) => setShowFleet(e.target.checked)} /> Show all boats</label>
+          <label><input type="checkbox" checked={allTracks} onChange={(e) => setAllTracks(e.target.checked)} /> All tracks</label>
+        </div>
+        <ul className="boats">
+          {list.map((b) => (
+            <li key={b.id} className={`${b.sel ? 'sel' : ''} ${b.hb ? 'hbrow' : ''}`} onClick={() => jumpTo(b.id)}>
+              <span className={`dot ${b.hb ? 'hb' : b.stale ? 'stale' : ''}`} />
+              <span className="nm">{b.hb ? '★ ' : ''}{b.name}</span>
+              <span className={`ag ${b.stale ? 'bad' : ''}`}>{b.stale ? 'stale · ' : ''}{fmtAgo(tAge - b.t)}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="sb-foot">Positions: YB Tracking (official race viewer). Reported fixes only, never interpolated.</div>
+      </aside>
+
+      <section className={`wx ${drawer === 'wx' ? 'open' : ''}`}>
+        <div className="wx-h">Weather</div>
+        <label className="row"><span>Colour layer</span>
+          <select value={layerId} onChange={(e) => setLayerId(e.target.value)}>{LAYERS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
+        </label>
+        <div className="checks">
+          <label><input type="checkbox" checked={showScalar} onChange={(e) => setShowScalar(e.target.checked)} /> Colour map</label>
+          <label><input type="checkbox" checked={windParts} onChange={(e) => setWindParts(e.target.checked)} /> Wind flow</label>
+          <label><input type="checkbox" checked={curParts} onChange={(e) => setCurParts(e.target.checked)} /> Current flow</label>
+          <label><input type="checkbox" checked={isobars} onChange={(e) => setIsobars(e.target.checked)} /> Isobars</label>
+          <label className={layer.dir ? '' : 'dis'}><input type="checkbox" disabled={!layer.dir} checked={dirArrows} onChange={(e) => setDirArrows(e.target.checked)} /> Direction arrows</label>
+          <label><input type="checkbox" checked={showRoute} onChange={(e) => setShowRoute(e.target.checked)} /> Route weather</label>
+        </div>
+        <Legend layer={layer} />
+        <div className="src">
+          {gridAvailable
+            ? <><b>Map overlay:</b> current forecast model (latest run{gridData?.run ? ` ${fmtLocal(Date.parse(gridData.run) / 1000)}` : ''}), not measured.</>
+            : <span className="warn">No gridded weather stored for {fmtLocal(tEff)}{meta?.hours.length ? ` (stored ${fmtLocal(Date.parse(meta.hours[0] + ':00Z') / 1000)} → ${fmtLocal(Date.parse(meta.hours[meta.hours.length - 1] + ':00Z') / 1000)})` : ' yet'}.</span>}
+          <br /><b>Route dots:</b> {layer.label.toLowerCase()} at each report, from reanalysis / model archive.
+        </div>
+      </section>
+
+      <section className={`info ${drawer === 'info' ? 'open' : ''}`}>
+        {selBoat && selTrack ? (
+          <>
+            <div className="info-h">
+              <div><div className="bn">{selBoat.hb ? '★ ' : ''}{selBoat.name}</div><div className={`age ${selBoat.stale ? 'bad' : ''}`}>{selBoat.stale ? 'STALE · ' : ''}last report {fmtAgo(tAge - selBoat.t)}</div></div>
+              <button className="x only-mobile" onClick={() => setDrawer(null)}>✕</button>
+            </div>
+            <table className="kv"><tbody>
+              <tr><td>Position</td><td>{fmtPos(selBoat.lat, selBoat.lon)}</td></tr>
+              <tr><td>Reported</td><td>{fmtLocal(selBoat.t)}</td></tr>
+              <tr><td>Speed</td><td>{derived ? `${derived.sog.toFixed(1)} kn` : 'n/a'} {derived && <i className="calc">calculated from last two reports ({derived.hrs.toFixed(0)} h apart)</i>}</td></tr>
+              <tr><td>Heading</td><td>{derived ? `${Math.round(derived.cog)}° ${compass(derived.cog)}` : 'n/a'} {derived && <i className="calc">course made good</i>}</td></tr>
+              <tr><td>Reports</td><td>{selTrack.pts.length} stored</td></tr>
+            </tbody></table>
+            {selBoat.hb && <WxPanel journey={journey} idx={jIdx} pinned={pinned} setPinned={setPinned} tEff={tEff} />}
+            <div className="note">YB provides position only. Speed and heading are derived from consecutive reports and are not instrument data.</div>
+          </>
+        ) : <div className="empty">Tap a boat to see details.</div>}
+      </section>
+
+      <footer className="timeline">
+        {wxErr && !refreshing && !wxLoad && <div className="tl-prog err"><span>Couldn't load weather — retrying…</span></div>}
+        {!refreshing && !wxLoad && !wxErr && bgLoad && <div className="tl-prog bg" role="progressbar"><div className="fill" style={{ width: `${Math.max(2, (bgLoad.done / bgLoad.total) * 100)}%` }} /><span>Downloading weather in the background · {bgLoad.done}/{bgLoad.total} hours — you can keep using the map</span></div>}
+        {(refreshing || wxLoad) && (() => {
+          const g = status?.gridRefresh; const r = refreshing && g ? { d: g.done, t: g.total, l: 'Fetching weather from Open-Meteo' } : { d: wxLoad!.done, t: wxLoad!.total, l: 'Loading weather' };
+          return <div className="tl-prog" role="progressbar" aria-valuemin={0} aria-valuemax={r.t} aria-valuenow={r.d}><div className="fill" style={{ width: `${Math.max(3, (r.d / Math.max(r.t, 1)) * 100)}%` }} /><span>{r.l} · {r.d}/{r.t}</span></div>;
+        })()}
+        <div className="tl-top">
+          <button className="play" onClick={togglePlay} aria-label="Play">{playing ? '❚❚' : '▶'}</button>
+          <select className="rate" value={rate} onChange={(e) => setRate(Number(e.target.value))}>
+            <option value={6}>6 h/s</option><option value={12}>12 h/s</option><option value={24}>1 d/s</option><option value={72}>3 d/s</option>
+          </select>
+          <div className={`tag ${buffering ? 'buffering' : label.toLowerCase()}`}>{buffering ? 'LOADING' : label}</div>
+          <div className="when"><span>{fmtDateL(tEff)}</span><span>{fmtTimeL(tEff)}</span></div>
+        </div>
+        <TimeStrips gran={gran} setGran={setGran} tMin={tMin} tMax={tMax} tEff={tEff} nowS={nowS} pings={fixTimes}
+          onPick={(t) => { setPlaying(false); setT(Math.min(Math.max(t, tMin), tMax)); }} />
+        {tEff > nowS && <div className="tl-note">Forecast time: weather is model forecast; boats stay at their last reported position — positions are never predicted.</div>}
+      </footer>
+
+      <nav className="mobilebar only-mobile">
+        <button className={drawer === 'fleet' ? 'on' : ''} onClick={() => setDrawer(drawer === 'fleet' ? null : 'fleet')}>Boats</button>
+        <button className={drawer === 'wx' ? 'on' : ''} onClick={() => setDrawer(drawer === 'wx' ? null : 'wx')}>Weather</button>
+        <button className={drawer === 'info' ? 'on' : ''} onClick={() => setDrawer(drawer === 'info' ? null : 'info')}>Info</button>
+      </nav>
+    </div>
+  );
+}
+
+const DAY = 86400;
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** Horizontal picker: swipe/scroll and the cell that settles in the centre is selected (tap also works). */
+function SnapStrip({ n, stride, sel, onSel, render, className }: { n: number; stride: number; sel: number; onSel(i: number): void; render(i: number): React.ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const user = useRef(false), prog = useRef(false), tmr = useRef<number>(0), selRef = useRef(sel);
+  selRef.current = sel;
+  const [pad, setPad] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current; if (!el) return;
+    const f = () => setPad(Math.max(0, el.clientWidth / 2 - (stride - 6) / 2));
+    f(); const ro = new ResizeObserver(f); ro.observe(el); return () => ro.disconnect();
+  }, [stride]);
+  useEffect(() => {
+    const el = ref.current; if (!el || user.current) return;
+    const target = sel * stride;
+    if (Math.abs(el.scrollLeft - target) > 1) {
+      prog.current = true; el.scrollTo({ left: target, behavior: 'auto' });
+      window.setTimeout(() => { prog.current = false; }, 120);
+    }
+  }, [sel, stride, pad, n]);
+  const onScroll = () => {
+    const el = ref.current; if (!el || prog.current) return;
+    user.current = true; window.clearTimeout(tmr.current);
+    tmr.current = window.setTimeout(() => { user.current = false; }, 220);
+    const i = Math.min(Math.max(Math.round(el.scrollLeft / stride), 0), n - 1);
+    if (i !== selRef.current) onSel(i);
+  };
+  return (
+    <div className={`strip ${className ?? ''}`} ref={ref} onScroll={onScroll} style={{ paddingLeft: pad, paddingRight: pad }}>
+      {Array.from({ length: n }, (_, i) => (
+        <button key={i} className={`cell${i === sel ? ' sel' : ''}`} style={{ width: stride - 6 }} onClick={() => { user.current = false; onSel(i); }}>{render(i)}</button>
+      ))}
+    </div>
+  );
+}
+
+function TimeStrips({ tMin, tMax, tEff, nowS, pings, onPick, gran, setGran }: { tMin: number; tMax: number; tEff: number; nowS: number; pings: number[]; onPick(t: number): void; gran: 1 | 4; setGran(g: 1 | 4): void }) {
+  const off = tzOff(nowS); // device timezone (fixed at the current offset)
+  const dayStart = (t: number) => Math.floor((t + off) / DAY) * DAY - off;
+  const d0 = dayStart(tMin), nDays = Math.floor((dayStart(tMax) - d0) / DAY) + 1;
+  const selDay = dayStart(tEff), dayIdx = Math.floor((selDay - d0) / DAY);
+  const step = gran * HOUR;
+  const h0 = Math.floor((tMin + off) / step) * step - off, nH = Math.floor((tMax - h0) / step) + 1;
+  const hIdx = Math.min(Math.max(Math.floor((tEff - h0) / step), 0), nH - 1);
+  const pick = (t: number) => onPick(Math.min(Math.max(t, tMin), tMax));
+  const hasPing = (a: number, b: number) => pings.some((p) => p >= a && p < b);
+  return (
+    <div className="strips">
+      <SnapStrip className="days" n={nDays} stride={90} sel={dayIdx} onSel={(i) => pick(d0 + i * DAY + (tEff - selDay))}
+        render={(i) => { const d = d0 + i * DAY, dt = new Date((d + off) * 1000); return <><span className="d1">{WD[dt.getUTCDay()]} <small>{dt.getUTCDate()}</small></span>{d === dayStart(nowS) && <i className="dot" />}</>; }} />
+      <div className="hrow">
+        <div className="gran" role="group" aria-label="Time step">
+          <button className={gran === 1 ? 'on' : ''} onClick={() => setGran(1)}>1h</button>
+          <button className={gran === 4 ? 'on' : ''} onClick={() => setGran(4)}>4h</button>
+        </div>
+        <SnapStrip className="hours" n={nH} stride={gran === 1 ? 66 : 76} sel={hIdx} onSel={(i) => pick(h0 + i * step)}
+          render={(i) => {
+            const a = h0 + i * step, dt = new Date((a + off) * 1000), now = nowS >= a && nowS < a + step;
+            return <>{dt.getUTCHours() === 0 && <em className="dl">{WD[dt.getUTCDay()]} {dt.getUTCDate()}</em>}<span>{String(dt.getUTCHours()).padStart(2, '0')}:00</span>
+              {(now || hasPing(a, a + step)) && <i className={`dot${now ? '' : ' ping'}`} />}</>;
+          }} />
+      </div>
+    </div>
+  );
+}
+
+function Legend({ layer }: { layer: LayerDef }) {
+  const lo = layer.stops[0][0], hi = layer.stops[layer.stops.length - 1][0];
+  const grad = layer.stops.map(([v, c]) => `${c} ${((v - lo) / (hi - lo)) * 100}%`).join(',');
+  return (
+    <div className="legend"><div className="bar" style={{ background: `linear-gradient(90deg,${grad})` }} />
+      <div className="lab"><span>{lo}</span><span>{layer.label} ({layer.unit})</span><span>{hi}+</span></div></div>
+  );
+}
+
+const ROWS: { label: string; keys: [string, string, number][]; dirKey?: string; dirNote?: string }[] = [
+  { label: 'Wind', keys: [['wind_speed_kn', 'kn', 0], ['wind_gust_kn', 'gust kn', 0]], dirKey: 'wind_dir_deg', dirNote: 'from' },
+  { label: 'Waves', keys: [['wave_height_m', 'm', 1], ['wave_period_s', 's', 1]], dirKey: 'wave_dir_deg', dirNote: 'from' },
+  { label: 'Swell', keys: [['swell_height_m', 'm', 1], ['swell_period_s', 's', 1]], dirKey: 'swell_dir_deg', dirNote: 'from' },
+  { label: 'Wind waves', keys: [['windwave_height_m', 'm', 1]] },
+  { label: 'Current', keys: [['current_speed_kn', 'kn', 1]], dirKey: 'current_dir_deg', dirNote: 'toward' },
+  { label: 'Pressure', keys: [['pressure_hpa', 'hPa', 0]] },
+  { label: 'Sea temp', keys: [['sst_c', '°C', 1]] },
+];
+function cell(j: Journey | undefined, r: (typeof ROWS)[number]) {
+  const w = j?.weather; if (!w) return null;
+  const parts: string[] = []; let any = false;
+  for (const [k, u, d] of r.keys) { const v = w[k]; if (v != null) { any = true; parts.push(`${v.toFixed(d)} ${u}`); } }
+  if (r.dirKey && w[r.dirKey] != null) { any = true; parts.push(`${Math.round(w[r.dirKey]!)}° ${compass(w[r.dirKey]!)} (${r.dirNote})`); }
+  const tag = j?.weather_provenance?.[r.keys[0][0]]; const t = tag ? (tag.includes('reanalysis') ? 'R' : 'M') : '';
+  return { text: any ? parts.join(' · ') : null, tag: t, title: tag };
+}
+function WxPanel({ journey, idx, pinned, setPinned, tEff }: { journey: Journey[]; idx: number; pinned: number | null; setPinned(v: number | null): void; tEff: number }) {
+  const cur = journey[idx]; const pin = pinned != null ? journey[pinned] : undefined;
+  if (!cur) return <div className="wxp"><div className="note">No route weather before the first report.</div></div>;
+  const ts = Date.parse(cur.ts_utc) / 1000;
+  return (
+    <div className="wxp">
+      <div className="wxp-h">Weather at report <b>{fmtLocal(ts)}</b>{tEff - ts > 5 * 3600 && <span className="warn"> (no newer report)</span>}</div>
+      <table className="kv wxt"><thead><tr><td />{pin && <td className="pinh">Pinned<br /><small>{fmtLocal(Date.parse(pin.ts_utc) / 1000, false)}</small></td>}<td>{pin ? 'This' : ''}</td></tr></thead>
+        <tbody>{ROWS.map((r) => { const a = cell(cur, r), b = pin ? cell(pin, r) : null; if (!a?.text && !b?.text && !cur.weather) return null;
+          return (<tr key={r.label}><td>{r.label}</td>{pin && <td>{b?.text ?? <span className="na">n/a</span>}</td>}<td title={a?.title}>{a?.text ?? <span className="na">n/a</span>} {a?.tag && <sup className="tg">{a.tag}</sup>}</td></tr>); })}</tbody></table>
+      {!cur.weather && <div className="warn">{cur.weather_status}</div>}
+      {cur.weather && cur.weather_status !== 'ok' && <div className="warn">{cur.weather_status}</div>}
+      <div className="pinrow">
+        <button onClick={() => setPinned(pinned === idx ? null : idx)}>{pinned === idx ? 'Unpin' : pinned != null ? 'Pin this instead' : 'Pin to compare'}</button>
+      </div>
+      <div className="note"><sup className="tg">R</sup> ERA5 reanalysis · <sup className="tg">M</sup> model archive. Model-derived values for the position, not measured on the boat.</div>
+    </div>
+  );
+}

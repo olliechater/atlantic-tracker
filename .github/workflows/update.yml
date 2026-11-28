@@ -1,0 +1,51 @@
+name: Update tracker site
+
+on:
+  schedule:
+    - cron: '7 */4 * * *'   # every 4 hours
+  workflow_dispatch:         # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the web app (static mode)
+        run: |
+          npm ci --prefix web
+          VITE_STATIC=1 npm run build --prefix web
+          mkdir site
+          cp -r web/dist/* site/
+      - name: Update positions and weather, export data files
+        env:
+          TRACKER_DB: ${{ runner.temp }}/tracker.sqlite
+        run: |
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          node --no-warnings --experimental-strip-types src/ci.ts site "https://${OWNER}.github.io/${REPO}"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
