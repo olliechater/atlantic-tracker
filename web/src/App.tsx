@@ -170,7 +170,7 @@ export default function App() {
     const [t, lat, lon] = tr.pts[i];
     return { id: tr.id, name: tr.name, lat, lon, t, stale: tAge - t > STALE_S, hb: tr.id === hb?.id, sel: tr.id === sel, i };
   }).filter((x): x is NonNullable<typeof x> => !!x), [tracks, tEff, tAge, hb, sel]);
-  const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => mode === 'fleet' || showFleet || b.hb || b.sel).map(({ i, ...b }) => b), [fleetAt, mode, showFleet]);
+  const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => showFleet || b.hb || b.sel).map(({ i, ...b }) => b), [fleetAt, showFleet]);
 
   const hbTrack = useMemo<[number, number][]>(() => {
     if (!hb) return []; const i = lastAtOrBefore(hb.pts, tEff);
@@ -388,7 +388,7 @@ export default function App() {
 
   return (
     <div className={`app d-${drawer ?? 'none'} ${sbOpen ? '' : 'sb-closed'}`}>
-      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet || mode === 'fleet'} selTrack={selTrackPts} hbTrack={hbTrack} allTracks={otherTracks}
+      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet} selTrack={selTrackPts} hbTrack={hbTrack} allTracks={otherTracks}
         route={route} showRoute={showRoute} layer={layer} grid={g} scalar={scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
         pressure={gd?.pressure_hpa ?? null} showIsobars={isobars && gridAvailable} dirArrows={arrows}
         windField={gridAvailable ? windField : null} currentField={gridAvailable ? currentField : null}
