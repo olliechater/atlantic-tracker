@@ -1,7 +1,7 @@
 export type Stop = [number, string];
 export interface LayerDef {
   id: string; label: string; unit: string; v: string; stops: Stop[]; decimals: number;
-  dir?: string; dirKind?: 'from' | 'toward'; note?: string;
+  dir?: string; dirKind?: 'from' | 'toward'; note?: string; xf?: (v: number) => number;
 }
 const WIND: Stop[] = [[0, '#27418f'], [5, '#2b78c9'], [10, '#34b6c8'], [15, '#6fd36b'], [20, '#e6e14a'], [25, '#f5a53a'], [30, '#ea5b2f'], [40, '#c1262c'], [50, '#7d1a6e'], [65, '#3a0f4a']];
 const HEIGHT: Stop[] = [[0, '#27418f'], [1, '#2b78c9'], [2, '#34b6c8'], [3, '#6fd36b'], [4, '#e6e14a'], [6, '#f5a53a'], [8, '#ea5b2f'], [10, '#c1262c'], [14, '#7d1a6e']];
@@ -17,7 +17,7 @@ export const LAYERS: LayerDef[] = [
   { id: 'sst', label: 'Sea temperature', unit: '°C', v: 'sst_c', stops: [[0, '#3a0f8a'], [5, '#2b4fd8'], [10, '#2b9fd8'], [15, '#34c8b6'], [20, '#6fd36b'], [24, '#e6e14a'], [27, '#f5a53a'], [30, '#ea5b2f'], [33, '#c1262c']], decimals: 1 },
   { id: 'temp', label: 'Air temperature', unit: '°C', v: 'air_temp_c', stops: [[0, '#3a0f8a'], [8, '#2b4fd8'], [14, '#2b9fd8'], [19, '#34c8b6'], [23, '#6fd36b'], [26, '#e6e14a'], [29, '#f5a53a'], [32, '#ea5b2f'], [36, '#c1262c']], decimals: 1 },
   { id: 'rain', label: 'Rain (mm/h)', unit: 'mm/h', v: 'precip_mm', stops: [[0, '#0b1d33'], [0.1, '#2b6cb0'], [0.5, '#34b6c8'], [1, '#6fd36b'], [2.5, '#e6e14a'], [5, '#f5a53a'], [10, '#ea5b2f'], [20, '#c1262c'], [40, '#d946ef']], decimals: 1 },
-  { id: 'storm', label: 'Thunderstorm potential (CAPE)', unit: 'J/kg', v: 'cape_jkg', stops: [[0, '#0b1d33'], [250, '#2b6cb0'], [500, '#6fd36b'], [1000, '#e6e14a'], [1500, '#f5a53a'], [2500, '#ea5b2f'], [3500, '#c1262c'], [5000, '#d946ef']], decimals: 0, note: 'CAPE is storm fuel, not a probability of thunder. Roughly: under 500 low · 500–1500 moderate · 1500–2500 high · over 2500 extreme.' },
+  { id: 'storm', label: 'Thunderstorm potential', unit: '%', v: 'cape_jkg', xf: (v) => Math.min(100, Math.max(0, v / 25)), stops: [[0, '#0b1d33'], [10, '#2b6cb0'], [20, '#6fd36b'], [40, '#e6e14a'], [60, '#f5a53a'], [80, '#ea5b2f'], [100, '#c1262c']], decimals: 0, note: 'Index of storm fuel: CAPE scaled linearly, 0 J/kg = 0%, 2500 J/kg or more = 100%. It is not a probability of thunder.' },
   { id: 'rainprob', label: 'Rain probability', unit: '%', v: 'precip_prob_pct', stops: [[0, '#0b1d33'], [20, '#2b6cb0'], [40, '#34b6c8'], [60, '#6fd36b'], [80, '#e6e14a'], [100, '#ea5b2f']], decimals: 0, note: 'Model chance of measurable rain in that hour.' },
   { id: 'cloud', label: 'Cloud cover', unit: '%', v: 'cloud_pct', stops: [[0, '#0b2a4a'], [25, '#3c6a99'], [50, '#8fb0cc'], [75, '#d3dde6'], [100, '#ffffff']], decimals: 0 },
   { id: 'pressure', label: 'Sea-level pressure', unit: 'hPa', v: 'pressure_hpa', stops: [[970, '#4a1486'], [990, '#2b4fd8'], [1005, '#4fb3d9'], [1013, '#d9eef5'], [1020, '#f2e394'], [1030, '#f09a3e'], [1045, '#b2182b']], decimals: 0 },

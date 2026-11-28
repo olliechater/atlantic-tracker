@@ -304,7 +304,8 @@ export default function App() {
   const fresh = cachedNow ?? (gridData && gridData.hour === gHour ? gridData.data : null);
   if (fresh) lastGd.current = fresh;
   const gd = fresh ?? (gridAvailable ? lastGd.current : null);
-  const scalar = gd?.[layer.v] ?? null;
+  const rawScalar = gd?.[layer.v] ?? null;
+  const scalar = useMemo(() => (rawScalar && layer.xf ? rawScalar.map((v) => (v == null ? null : layer.xf!(v))) : rawScalar), [rawScalar, layer]);
   const g = meta?.grid ?? null;
   const windField = useMemo(() => {
     const s = gd?.wind_speed_kn, d = gd?.wind_dir_deg;
