@@ -119,12 +119,15 @@ export default function App() {
   const live = T === null;
   const tAge = Math.min(tEff, nowS); // staleness is measured to "now" at most: positions are never projected into the future
   const stopAtRef = useRef(tMax);
+  const dirRef = useRef<1 | -1>(1);
+  const [dir, setDir] = useState<1 | -1>(1);
   useEffect(() => {
     if (!playing) return;
     const id = setInterval(() => setT((cur) => {
-      const next = (cur ?? tMin) + rate * HOUR * 0.1;
+      const d = dirRef.current;
+      const next = (cur ?? nowS) + d * rate * HOUR * 0.1;
       const lim = stopAtRef.current;
-      if (next >= lim) { setPlaying(false); return lim; }
+      if (d > 0 ? next >= lim : next <= tMin) { setPlaying(false); return d > 0 ? lim : tMin; }
       // wait (buffer) rather than race ahead of weather that hasn't loaded yet
       const nh = hourIso(next);
       const have = cache.current.get(nh);
@@ -168,17 +171,20 @@ export default function App() {
       else if (e.key === 'ArrowRight') { e.preventDefault(); stepPing(n); }
       else if (e.key === 'Home') { e.preventDefault(); gotoPing(0); }
       else if (e.key === 'End') { e.preventDefault(); gotoPing(fixTimes.length - 1); }
-      else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+      else if (e.key === ' ') { e.preventDefault(); play(1); }
     };
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   });
   /* Past -> play up to the present and stop. Present/future -> play the forecast to its end (from "now" if already at the end). */
-  const togglePlay = () => {
-    if (playing) return setPlaying(false);
-    if (tEff < nowS - 60) stopAtRef.current = nowS;
+  const play = (d: 1 | -1) => {
+    if (playing && dirRef.current === d) return setPlaying(false); // pressing the active direction pauses
+    dirRef.current = d; setDir(d);
+    if (d < 0) { if (tEff <= tMin + 60) return; if (T === null) setT(nowS); }
+    else if (tEff < nowS - 60) stopAtRef.current = nowS;
     else { stopAtRef.current = tMax; if (tEff >= tMax - 60) setT(nowS); }
     setPlaying(true);
   };
+  const goNow = () => { setPlaying(false); setT(null); };
 
   /* ---------- derived fleet state ---------- */
   const fleetAt = useMemo(() => tracks.map((tr) => {
@@ -255,7 +261,7 @@ export default function App() {
     const ahead = playing ? Math.min(Math.max(Math.round(rate * 12), 24), 144) : 12;
     const want: string[] = [];
     for (let i = playing ? 0 : -6; i <= ahead; i++) {
-      const h = new Date(Date.parse(gHour + ':00Z') + i * 3600_000).toISOString().slice(0, 13) + ':00';
+      const h = new Date(Date.parse(gHour + ':00Z') + i * (playing ? dir : 1) * 3600_000).toISOString().slice(0, 13) + ':00';
       if (!meta.hours.includes(h)) continue;
       const have = cache.current.get(h);
       if (needed.some((v) => !have || !(v in have))) want.push(h);
@@ -293,7 +299,7 @@ export default function App() {
       if (!cancelled) setWxLoad(null);
     })();
     return () => { cancelled = true; };
-  }, [meta, gHour, needed.join(','), playing, rate, retry]); // eslint-disable-line
+  }, [meta, gHour, needed.join(','), playing, rate, retry, dir]); // eslint-disable-line
   // Background download of the whole weather timeline (nearest hours first), so scrubbing/replay never waits.
   gHourRef.current = gHour;
   useEffect(() => {
@@ -440,7 +446,11 @@ export default function App() {
         <select className="rate pillsel" value={rate} onChange={(e) => setRate(Number(e.target.value))} aria-label="Playback speed">
           <option value={1}>1 h/s</option><option value={6}>6 h/s</option><option value={12}>12 h/s</option><option value={24}>1 d/s</option><option value={72}>3 d/s</option>
         </select>
-        <button className="circ playbtn" onClick={togglePlay} aria-label="Play">{playing ? '❚❚' : '▶'}</button>
+        <div className="playrow">
+          <button className="circ pb" onClick={() => play(-1)} aria-label="Play backwards">{playing && dir < 0 ? '❚❚' : '◀'}</button>
+          <button className="circ pb now" onClick={goNow} aria-label="Go to now">Now</button>
+          <button className="circ pb fwd" onClick={() => play(1)} aria-label="Play forwards">{playing && dir > 0 ? '❚❚' : '▶'}</button>
+        </div>
       </div>
       <button className="wxpill" onClick={() => setDrawer(drawer === 'wx' ? null : 'wx')} aria-label="Weather layers">
         <span className="pi">☰</span><span><b>{layer.label.replace(/ \(.*\)/, '')}</b><small>{layer.unit}{sat ? (satStat && satStat.ok + satStat.bad < satStat.total ? ` · loading clouds ${satStat.ok}/${satStat.total}` : ' · satellite') : ''}</small></span>

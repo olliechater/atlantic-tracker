@@ -208,3 +208,7 @@ button:disabled { opacity: .4; cursor: default; }
 .sp-t{font-size:20px;font-weight:700;color:var(--fg)}.sp-s{font-size:14px;color:var(--mut)}
 .sp-bar{width:min(300px,80%);height:8px;border-radius:4px;background:#0d2a40;overflow:hidden;margin-top:6px}.sp-bar i{display:block;height:100%;background:#eaa940;transition:width .2s}
 .sp-n{font-size:12px;color:var(--mut)}.sp-skip{margin-top:14px;background:none;border:1px solid var(--line);color:var(--mut);border-radius:16px;padding:6px 18px;font-size:13px}
+
+.playrow{display:flex;gap:8px;align-items:center}
+.circ.pb{width:46px;height:46px;font-size:18px}.circ.pb.fwd{background:var(--hb);border-color:var(--hb);color:#fff;width:52px;height:52px}
+.circ.pb.now{font-size:12px;font-weight:700;color:#eaa940}
