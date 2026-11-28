@@ -88,3 +88,31 @@ export function HazardsPanel() {
     </div>
   );
 }
+
+/** Like satFor, but checks that the newest tile really exists and steps back until it does (publication delay varies). */
+const exists = new Map<string, Promise<boolean>>();
+const probe = (url: string) => {
+  let p = exists.get(url);
+  if (!p) { p = new Promise<boolean>((r) => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = url.replace('{z}', '3').replace('{y}', '3').replace('{x}', '2'); }); exists.set(url, p); }
+  return p;
+};
+export function useSat(id: SatId, tSec: number, nowSec: number) {
+  const base = id === 'off' ? null : satFor(id, tSec, nowSec);
+  const d = SATS.find((x) => x.id === id);
+  const [res, setRes] = useState<ReturnType<typeof satFor> | null>(null);
+  const key = base ? `${id}|${base.iso}` : 'off';
+  useEffect(() => {
+    let on = true;
+    if (!base || !d) { setRes(null); return; }
+    (async () => {
+      let t = Math.min(tSec, nowSec - d.latencyS);
+      for (let k = 0; k < 14; k++, t -= d.step) {
+        const iso = iso10(t, d.step); const url = d.build(iso);
+        if (await probe(url)) { if (on) setRes({ url, maxzoom: d.maxzoom, iso: d.fmt(iso), clamped: tSec > nowSec - d.latencyS || k > 0, label: d.label }); return; }
+      }
+      if (on) setRes(null);
+    })();
+    return () => { on = false; };
+  }, [key]); // eslint-disable-line
+  return res;
+}

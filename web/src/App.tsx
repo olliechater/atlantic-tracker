@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, type GridMeta, type GridValues, type Journey, type Status, type Track } from './api';
 import { LAYERS, layerById, colorCss, type LayerDef } from './colors';
-import { SATS, satFor, ModelCompare, HazardsPanel, type SatId } from './Extras';
+import { SATS, satFor, useSat, ModelCompare, HazardsPanel, type SatId } from './Extras';
 import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
 
@@ -360,7 +360,7 @@ export default function App() {
   const latest = status?.latestFixUtc ? Date.parse(status.latestFixUtc) / 1000 : null;
   const stepS = gran * HOUR, offS = tzOff(nowS);
   const cellOf = (t: number) => Math.floor((t + offS) / stepS);
-  const sat = satId === 'off' ? null : satFor(satId, tEff, Math.floor(Date.now() / 1000));
+  const sat = useSat(satId, tEff, Math.floor(Date.now() / 1000));
   const isNow = live || cellOf(tEff) === cellOf(nowS); // selected time falls in the current 1h / 4h window
   const label = isNow ? 'NOW' : tEff > nowS ? 'FORECAST' : 'REPLAY';
 
