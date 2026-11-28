@@ -118,11 +118,13 @@ export default function App() {
   const tEff = Math.min(T ?? nowS, tMax);
   const live = T === null;
   const tAge = Math.min(tEff, nowS); // staleness is measured to "now" at most: positions are never projected into the future
+  const stopAtRef = useRef(tMax);
   useEffect(() => {
     if (!playing) return;
     const id = setInterval(() => setT((cur) => {
       const next = (cur ?? tMin) + rate * HOUR * 0.1;
-      if (next >= tMax) { setPlaying(false); return tMax; }
+      const lim = stopAtRef.current;
+      if (next >= lim) { setPlaying(false); return lim; }
       // wait (buffer) rather than race ahead of weather that hasn't loaded yet
       const nh = hourIso(next);
       const have = cache.current.get(nh);
@@ -170,7 +172,13 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   });
-  const togglePlay = () => { if (playing) return setPlaying(false); if (T === null || tEff >= tMax - 60) setT(tMin); setPlaying(true); };
+  /* Past -> play up to the present and stop. Present/future -> play the forecast to its end (from "now" if already at the end). */
+  const togglePlay = () => {
+    if (playing) return setPlaying(false);
+    if (tEff < nowS - 60) stopAtRef.current = nowS;
+    else { stopAtRef.current = tMax; if (tEff >= tMax - 60) setT(nowS); }
+    setPlaying(true);
+  };
 
   /* ---------- derived fleet state ---------- */
   const fleetAt = useMemo(() => tracks.map((tr) => {
