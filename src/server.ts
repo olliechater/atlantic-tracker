@@ -17,7 +17,7 @@ function memo<T>(ttlMs: number, fn: () => T) {
   return () => { if (Date.now() - at > ttlMs) { val = fn(); at = Date.now(); } return val; };
 }
 
-export function createApp(opts: { dbPath: string; webDir: string; boat: string }) {
+export function createApp(opts: { dbPath: string; webDir: string; boat: string; endDate?: string | null }) {
   const open = () => { const d = new DatabaseSync(opts.dbPath, { readOnly: true }); d.exec('PRAGMA busy_timeout = 5000'); return d; };
   let db = open();
   // read-only handle can't create tables; ensure grid tables exist via a short writable open
@@ -49,7 +49,7 @@ export function createApp(opts: { dbPath: string; webDir: string; boat: string }
     return {
       boat: opts.boat, boatId: hb?.boat_id || opts.boat, latestFixUtc: last?.t ?? null, fixes: last?.n ?? 0,
       lastPoll: poll ?? null, lastSuccessfulPollUtc: pollOk?.ran_utc ?? null,
-      lastGridRun: lastGridRun(db) ?? null, routeWeatherRows: w?.n ?? 0, serverTimeUtc: new Date().toISOString(), gridRefresh: { ...gridProgress },
+      lastGridRun: lastGridRun(db) ?? null, routeWeatherRows: w?.n ?? 0, endDate: opts.endDate ?? null, serverTimeUtc: new Date().toISOString(), gridRefresh: { ...gridProgress },
     };
   };
 

@@ -12,13 +12,16 @@ const DB = process.env.TRACKER_DB ?? 'data/tracker.sqlite';
 const cfg = existsSync('config.json') ? JSON.parse(readFileSync('config.json', 'utf8')) : { boat: 'Hummingbird' };
 
 openDb(DB).close(); // create/migrate before the read-only server opens it
-const server = createApp({ dbPath: DB, webDir: path.resolve('web/dist'), boat: cfg.boat });
+const server = createApp({ dbPath: DB, webDir: path.resolve('web/dist'), boat: cfg.boat, endDate: cfg.endDate ?? null });
 server.listen(PORT, HOST, () => console.log(`Race tracker on http://${HOST}:${PORT}`));
 
 const safe = (name: string, fn: () => Promise<unknown>) => fn().catch((e) => console.error(`${name} failed:`, e?.message ?? e));
 
 let lastAttempt = 0;
+// After the end date (plus the final day) tracking stops; everything stays browsable.
+const ended = () => !!cfg.endDate && Date.now() > Date.parse(cfg.endDate + 'T23:59:59Z') + 86400_000;
 async function gridIfStale() {
+  if (ended()) return;
   if (Date.now() - lastAttempt < 15 * 60_000) return;
   const db = openDb(DB);
   try {
@@ -33,7 +36,7 @@ async function gridIfStale() {
 
 const FOUR_H = 4 * 3600_000;
 const SIX_H = 6 * 3600_000;
-safe('poll', () => pollOnce());
+safe('poll', async () => { if (!ended()) await pollOnce(); });
 safe('grid', gridIfStale);
-setInterval(() => safe('poll', () => pollOnce()), FOUR_H);
+setInterval(() => safe('poll', async () => { if (!ended()) await pollOnce(); }), FOUR_H);
 setInterval(() => safe('grid', gridIfStale), 20 * 60_000); // refresh when last complete run >5h old; a partial run is retried after 15 min

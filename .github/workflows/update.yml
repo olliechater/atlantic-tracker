@@ -18,6 +18,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      archived: ${{ steps.upd.outputs.archived }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,6 +32,7 @@ jobs:
           mkdir site
           cp -r web/dist/* site/
       - name: Update positions and weather, export data files
+        id: upd
         env:
           TRACKER_DB: ${{ runner.temp }}/tracker.sqlite
         run: |
@@ -37,11 +40,13 @@ jobs:
           REPO="${GITHUB_REPOSITORY#*/}"
           node --no-warnings --experimental-strip-types src/ci.ts site "https://${OWNER}.github.io/${REPO}"
       - uses: actions/upload-pages-artifact@v3
+        if: steps.upd.outputs.archived != 'true'   # after the end date the last published site simply stays up
         with:
           path: site
 
   deploy:
     needs: build
+    if: needs.build.outputs.archived != 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

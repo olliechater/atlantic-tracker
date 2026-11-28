@@ -9,7 +9,7 @@ export interface Journey {
 export interface Status {
   boat: string; boatId: string; latestFixUtc: string | null; fixes: number;
   lastPoll: { ran_utc: string; status: string } | null; lastSuccessfulPollUtc: string | null;
-  lastGridRun: { ran_utc: string; status: string } | null; routeWeatherRows: number; serverTimeUtc: string; gridRefresh?: { running: boolean; done: number; total: number };
+  lastGridRun: { ran_utc: string; status: string } | null; routeWeatherRows: number; endDate?: string | null; serverTimeUtc: string; gridRefresh?: { running: boolean; done: number; total: number };
 }
 export interface GridSpec { latMin: number; latMax: number; lonMin: number; lonMax: number; step: number; nlat: number; nlon: number }
 export interface GridMeta { grid: GridSpec; hours: string[]; vars: string[]; latestRunUtc: string | null }

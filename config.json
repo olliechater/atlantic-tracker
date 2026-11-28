@@ -5,5 +5,6 @@
     "ybBase": "https://pro.yb.tl",
     "ybRace": "arc2026",
     "userAgent": "personal-race-tracker/0.1 (single user, 4-hourly)"
-  }
+  },
+  "endDate": "2026-12-25"
 }

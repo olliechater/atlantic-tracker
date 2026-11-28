@@ -98,7 +98,9 @@ export default function App() {
   /* ---------- time ---------- */
   const gridEnd = meta?.hours.length ? Date.parse(meta.hours[meta.hours.length - 1] + ':00Z') / 1000 : nowS;
   const tMin = hb?.pts[0]?.[0] ?? nowS - 6 * 86400;
-  const tMax = Math.max(nowS, gridEnd);
+  const endS = status?.endDate ? Date.parse(status.endDate + 'T23:59:59Z') / 1000 : null;
+  const archived = endS !== null && nowS > endS + 86400;
+  const tMax = endS !== null ? Math.min(Math.max(nowS, gridEnd), endS) : Math.max(nowS, gridEnd);
   const tEff = Math.min(T ?? nowS, tMax);
   const live = T === null;
   const tAge = Math.min(tEff, nowS); // staleness is measured to "now" at most: positions are never projected into the future
@@ -294,7 +296,13 @@ export default function App() {
     return () => { cancelled = true; };
   }, [meta, needed.join(',')]); // eslint-disable-line
   useEffect(() => { if (!wxErr) return; const id = setTimeout(() => setRetry((n) => n + 1), 6000); return () => clearTimeout(id); }, [wxErr]);
-  const gd = gridData && gridData.hour === gHour ? gridData.data : null;
+  // Use cached data for this hour straight away; while a new hour is still loading keep showing the previous one
+  // (never blank the overlay between frames).
+  const lastGd = useRef<Record<string, GridValues | null> | null>(null);
+  const cachedNow = (() => { const h = cache.current.get(gHour); return h && needed.every((v) => v in h) ? h : null; })();
+  const fresh = cachedNow ?? (gridData && gridData.hour === gHour ? gridData.data : null);
+  if (fresh) lastGd.current = fresh;
+  const gd = fresh ?? (gridAvailable ? lastGd.current : null);
   const scalar = gd?.[layer.v] ?? null;
   const g = meta?.grid ?? null;
   const windField = useMemo(() => {
@@ -370,7 +378,7 @@ export default function App() {
           <button onClick={fitRoute} title="Whole route" className="hide-xs">Route</button>
         </div>
         <div className="statuschip" title={status ? `Last successful poll ${status.lastSuccessfulPollUtc ?? 'never'}` : ''}>
-          {err ? <span className="bad">⚠ {err}</span> : latest ? <>Positions {fmtAgo(nowS - latest)}</> : 'Loading…'}
+          {err ? <span className="bad">⚠ {err}</span> : archived ? <>Archive · tracking ended {fmtDateL(endS!)}</> : latest ? <>Positions {fmtAgo(nowS - latest)}</> : 'Loading…'}
         </div>
       </header>
 

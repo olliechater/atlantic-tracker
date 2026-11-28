@@ -4,7 +4,7 @@
  * The previously published site is the only persistent state: it is downloaded, merged with fresh YB positions
  * and a fresh weather grid, and re-exported as plain JSON files under <siteDir>/data/.
  */
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { openDb, insertFixes } from './db.ts';
 import { pollOnce } from './poll.ts';
@@ -13,7 +13,9 @@ import { ALL_VARS, gridMeta, getGrid, initGridTables, lastGridRun, planPastDays,
 
 const outDir = process.argv[2] ?? 'site';
 const siteUrl = (process.argv[3] ?? '').replace(/\/$/, '');
-const cfg = JSON.parse(readFileSync('config.json', 'utf8')) as { boat: string };
+const cfg = JSON.parse(readFileSync('config.json', 'utf8')) as { boat: string; endDate?: string };
+// Tracking stops the day after the end date; the site then stays published as an archive.
+const archived = !!cfg.endDate && Date.now() > Date.parse(cfg.endDate + 'T23:59:59Z') + 86400_000;
 const dataDir = path.join(outDir, 'data');
 const hourFile = (h: string) => h.replace(/:/g, '-') + '.json';
 
@@ -92,7 +94,7 @@ function exportSite(db: ReturnType<typeof openDb>) {
   w('status.json', {
     boat: cfg.boat, boatId: hb?.boat_id || cfg.boat, latestFixUtc: last?.t ?? null, fixes: last?.n ?? 0,
     lastPoll: poll ?? null, lastSuccessfulPollUtc: pollOk?.ran_utc ?? null, lastGridRun: lastGridRun(db) ?? null,
-    routeWeatherRows: (db.prepare(`SELECT COUNT(*) n FROM weather_hourly`).get() as any).n, serverTimeUtc: new Date().toISOString(),
+    routeWeatherRows: (db.prepare(`SELECT COUNT(*) n FROM weather_hourly`).get() as any).n, endDate: cfg.endDate ?? null, serverTimeUtc: new Date().toISOString(),
   });
   console.log(`exported ${m.size} boats, ${rows.length} fixes, ${meta.hours.length} grid hours`);
 }
@@ -101,7 +103,7 @@ function exportSite(db: ReturnType<typeof openDb>) {
   const db = openDb();
   await restore(db);
   db.close();
-  if (!process.env.CI_SKIP_FETCH) {
+  if (!process.env.CI_SKIP_FETCH && !archived) {
     await pollOnce();                                   // positions + route weather (writes into the same DB)
     const db2 = openDb();
     try {
@@ -111,6 +113,8 @@ function exportSite(db: ReturnType<typeof openDb>) {
     db2.close();
   }
   const db3 = openDb();
+  if (archived) console.log('Race archived: no new data fetched.');
   exportSite(db3);
   db3.close();
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `archived=${archived}\n`);
 }
