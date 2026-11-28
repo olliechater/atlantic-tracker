@@ -600,7 +600,7 @@ function TimeStrips({ tMin, tMax, tEff, nowS, onPick }: { tMin: number; tMax: nu
       <SnapStrip className="days" n={nDays} stride={90} sel={dayIdx} onSel={(i) => pick(d0 + i * DAY + (tEff - selDay))}
         render={(i) => { const d = d0 + i * DAY, dt = new Date((d + off) * 1000); return <><span className="d1">{WD[dt.getUTCDay()]} <small>{dt.getUTCDate()}</small></span>{d === dayStart(nowS) && <i className="dot" />}</>; }} />
       <div className="ruler">
-        <div className="rnow">{(() => { const dt = new Date((tEff + off) * 1000); return `${WD[dt.getUTCDay()]} ${dt.getUTCDate()} · ${String(dt.getUTCHours()).padStart(2, '0')}:${String(dt.getUTCMinutes()).padStart(2, '0')}`; })()}</div>
+        <div className="rnow">{(() => { const dt = new Date((tEff + off) * 1000); return `${String(dt.getUTCHours()).padStart(2, '0')}:${String(dt.getUTCMinutes()).padStart(2, '0')}`; })()}</div>
         <SnapStrip bare gap={0} className="hours" n={nH} stride={12} sel={hIdx} onSel={(i) => { const hr = new Date((h0 + i * step + off) * 1000).getUTCHours(); if (i !== hIdx && hr % 4 === 0) haptic(); pick(h0 + i * step); }}
           render={(i) => {
             const a = h0 + i * step, dt = new Date((a + off) * 1000), hr = dt.getUTCHours(), big = hr % 4 === 0, now = nowS >= a && nowS < a + step;

@@ -184,9 +184,11 @@ button:disabled { opacity: .4; cursor: default; }
 .tick .tl{position:absolute;top:28px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:600;color:var(--mut);white-space:nowrap}
 .tick.sel .tk{background:#eaa940}
 .rmark{position:absolute;left:50%;top:0;bottom:12px;width:0;pointer-events:none;border-left:2px solid #eaa940;transform:translateX(-1px);opacity:.0}
-.rnow{position:absolute;left:50%;top:-6px;transform:translateX(-50%);z-index:2;background:#eaa940;color:#1a1205;font-weight:700;font-size:12px;padding:1px 9px;border-radius:10px;pointer-events:none}
+.rnow{position:absolute;left:50%;top:-6px;transform:translateX(-50%);z-index:2;background:none;color:#eaa940;font-weight:700;font-size:13px;padding:0;pointer-events:none}
 .ruler .strip.hours{padding-top:10px}
 .checks{margin-bottom:18px!important}
 .wx label.row{margin-top:6px}
 .wx label.row + .lnote{margin-top:8px}
 .strip{touch-action:pan-x;cursor:grab}.strip:active{cursor:grabbing}.tick .tk,.tick .tl{pointer-events:none}
+
+.strip{overflow-y:hidden!important;overscroll-behavior:contain}.strips,.ruler{touch-action:pan-x;overflow:hidden}
