@@ -119,3 +119,26 @@ export function useSat(id: SatId, tSec: number, nowSec: number) {
   }, [key]); // eslint-disable-line
   return res;
 }
+
+/* ---------- Stored copies of the satellite imagery, hosted with the site (see src/sat.ts) ---------- */
+interface SatIdx { bbox: { west: number; south: number; east: number; north: number }; layers: Record<string, { label: string; ext: string; stepS: number; frames: string[] }> }
+const STORED: Partial<Record<SatId, string>> = { goesir: 'ir', imerg: 'imerg', sst: 'sst' };
+let idxP: Promise<SatIdx | null> | null = null;
+const loadIdx = () => (idxP ??= fetch(new URL('data/sat/index.json', document.baseURI).href).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+const keySec = (k: string) => Date.parse(k.length === 10 ? `${k}T00:00:00Z` : k.replace(/T(\d\d)-(\d\d)-(\d\d)Z/, 'T$1:$2:$3Z')) / 1000;
+export interface SatView { url: string; maxzoom: number; iso: string; clamped: boolean; label: string; kind?: 'image'; bbox?: SatIdx['bbox']; ahead?: string[] }
+/** Stored hosted frame for the time if the site has one for this layer; otherwise the live NASA tiles. */
+export function useSatAny(id: SatId, tSec: number, nowSec: number): SatView | null {
+  const [idx, setIdx] = useState<SatIdx | null>(null);
+  useEffect(() => { let on = true; loadIdx().then((x) => on && setIdx(x)); return () => { on = false; }; }, []);
+  const sid = STORED[id], L = sid && idx?.layers[sid];
+  const stored = !!(L && L.frames.length);
+  const live = useSat(stored ? 'off' : id, tSec, nowSec);
+  if (!stored || !L || !sid || !idx) return live;
+  let lo = 0, hi = L.frames.length - 1, at = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (keySec(L.frames[mid]) <= tSec) { at = mid; lo = mid + 1; } else hi = mid - 1; }
+  if (at < 0) return null; // before the first stored picture
+  const u = (k: string) => `data/sat/${sid}/${k}.${L.ext}`; const k = L.frames[at];
+  return { url: u(k), maxzoom: 0, kind: 'image', bbox: idx.bbox, label: L.label, iso: k.length === 10 ? k : new Date(keySec(k) * 1000).toISOString().replace('.000Z', 'Z'),
+    clamped: tSec - keySec(k) > 1.5 * L.stepS, ahead: L.frames.slice(at + 1, at + 25).map(u) };
+}

@@ -166,3 +166,10 @@ button:disabled { opacity: .4; cursor: default; }
 .playcol .tag{background:var(--panel);backdrop-filter:blur(10px)}
 @media (min-width:900px){.info{top:122px;max-height:calc(100% - 122px - var(--tl) - 190px)}}
 .tzl{margin:1px 0 0!important;line-height:1}.timeline{padding-bottom:2px!important}
+/* bigger, easier toggles */
+.checks{gap:8px!important}
+.checks label{padding:11px 12px;min-height:44px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.04);font-size:14px;gap:10px!important;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none}
+.checks label:has(input:checked){background:rgba(232,72,53,.18);border-color:var(--hb)}
+.checks input[type=checkbox]{appearance:none;-webkit-appearance:none;width:22px;height:22px;flex:none;margin:0;border:2px solid #8fa3b8;border-radius:7px;background:transparent;display:grid;place-content:center}
+.checks input[type=checkbox]:checked{background:var(--hb);border-color:var(--hb)}
+.checks input[type=checkbox]:checked::after{content:'';width:6px;height:11px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(45deg) translate(-1px,-1px)}

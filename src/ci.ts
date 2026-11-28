@@ -9,6 +9,7 @@ import path from 'node:path';
 import { openDb, insertFixes } from './db.ts';
 import { pollOnce } from './poll.ts';
 import { fetchHazards } from './hazards.ts';
+import { restoreSat, updateSat, writeSatIndex } from './sat.ts';
 import { journeyWithWeather } from './weather.ts';
 import { ALL_VARS, gridMeta, getGrid, initGridTables, lastGridRun, planPastDays, refreshGrid } from './grid.ts';
 
@@ -115,6 +116,14 @@ async function exportSite(db: ReturnType<typeof openDb>) {
     db2.close();
   }
   const db3 = openDb();
+  try { // stored satellite imagery (observations), restored from the previous site then topped up from NASA GIBS
+    const first = (db3.prepare(`SELECT MIN(ts_utc) t FROM fixes`).get() as any)?.t as string | null;
+    const fromSec = Math.floor(Date.parse(first ?? '2026-11-22T00:00:00Z') / 86400_000) * 86400;
+    const endSec = cfg.endDate ? Date.parse(cfg.endDate + 'T23:59:59Z') / 1000 + 86400 : Date.now() / 1000;
+    const prev = await restoreSat(siteUrl, dataDir);
+    const idx = await updateSat({ dataDir, prev, fromSec, endSec, skipFetch: !!process.env.CI_SKIP_FETCH || archived });
+    writeSatIndex(dataDir, idx);
+  } catch (e: any) { console.error('satellite step failed (site still publishes):', e?.message ?? e); }
   if (archived) console.log('Race archived: no new data fetched.');
   await exportSite(db3);
   db3.close();

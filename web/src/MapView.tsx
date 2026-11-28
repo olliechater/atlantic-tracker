@@ -14,13 +14,14 @@ export interface MapHandle {
   fitBoats(pts: [number, number][], maxZoom?: number): void;
   flyTo(lat: number, lon: number, zoom?: number): void;
   prefetchSat(templates: string[], maxzoom: number): void;
+  prefetchImages(urls: string[]): void;
 }
 interface Props {
   fleet: FleetPt[]; showFleet: boolean;
   hbTrack: [number, number][]; selTrack: [number, number][]; allTracks: [number, number][][];
   route: RoutePt[]; showRoute: boolean; layer: LayerDef;
   grid: GridSpec | null; scalar: GridValues | null; showScalar: boolean; showNumbers: boolean;
-  sat: { url: string; maxzoom: number } | null;
+  sat: { url: string; maxzoom: number; kind?: 'image'; bbox?: { west: number; south: number; east: number; north: number } } | null;
   pressure: GridValues | null; showIsobars: boolean;
   dirArrows: { lat: number; lon: number; rot: number }[];
   windField: Field | null; currentField: Field | null;
@@ -65,6 +66,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       const narrow = window.innerWidth < 800;
       m.fitBounds(b, { padding: narrow ? { top: 90, bottom: 260, left: 30, right: 30 } : { top: 80, bottom: 120, left: 340, right: 340 }, maxZoom, duration: 900 });
     },
+    prefetchImages(urls) { const pool = satPool.current; for (const u of urls) { let mp = pool.get(u); if (!mp) { mp = new Map(); pool.set(u, mp); const im = new Image(); im.src = u; mp.set('img', im); } } while (pool.size > 64) pool.delete(pool.keys().next().value!); },
     prefetchSat(templates, maxzoom) { // load upcoming frames into detached <img>s kept in memory (NASA tiles are not browser-cacheable)
       const m = mapRef.current; if (!m) return; const t = tilesFor(m, maxzoom); const pool = satPool.current;
       for (const tpl of templates) {
@@ -193,6 +195,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       setTimeout(() => { if (st.url === url) { st.old.forEach((i) => i.remove()); st.old.clear(); } }, 6000);
     }
     const place = (im: HTMLImageElement) => {
+      if (bb) { const a = m.project([bb.west, bb.north]), c = m.project([bb.east, bb.south]); im.style.transform = `translate(${a.x}px,${a.y}px)`; im.style.width = `${c.x - a.x}px`; im.style.height = `${c.y - a.y}px`; return; }
       const z = +im.dataset.z!, x = +im.dataset.x!, y = +im.dataset.y!;
       const a = m.project([tileLon(x, z), tileLat(y, z)]), c = m.project([tileLon(x + 1, z), tileLat(y + 1, z)]);
       im.style.transform = `translate(${a.x}px,${a.y}px)`; im.style.width = `${c.x - a.x + 0.6}px`; im.style.height = `${c.y - a.y + 0.6}px`;
@@ -201,10 +204,11 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       cb.current.onSatStatus?.({ ok: st.ok, bad: st.bad, total: st.cur.size });
       if (st.ok + st.bad >= st.cur.size && st.ok > 0) { st.old.forEach((i) => i.remove()); st.old.clear(); }
     };
+    const bb = p.sat.kind === 'image' ? p.sat.bbox! : null;
     const update = () => {
-      const t = tilesFor(m, maxz); const want = new Set<string>();
+      const t = bb ? { z: 0, list: [[0, 0]] as [number, number][] } : tilesFor(m, maxz); const want = new Set<string>();
       for (const [x, y] of t.list) {
-        const k = `${t.z}/${y}/${x}`; want.add(k);
+        const k = bb ? 'img' : `${t.z}/${y}/${x}`; want.add(k);
         let im = st.cur.get(k);
         if (!im) {
           const pooled = satPool.current.get(url)?.get(k); satPool.current.get(url)?.delete(k);
@@ -215,7 +219,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
           if (pooled && el.complete && el.naturalWidth > 0) { el.style.opacity = ''; st.ok++; }
           else {
             el.style.opacity = '0'; el.onload = () => { el.style.opacity = ''; st.ok++; settle(); }; el.onerror = () => { st.bad++; settle(); };
-            if (!pooled) el.src = url.replace('{z}', String(t.z)).replace('{y}', String(y)).replace('{x}', String(x));
+            if (!pooled) el.src = bb ? url : url.replace('{z}', String(t.z)).replace('{y}', String(y)).replace('{x}', String(x));
           }
           box.appendChild(im); st.cur.set(k, im);
         }

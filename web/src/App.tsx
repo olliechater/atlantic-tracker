@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, type GridMeta, type GridValues, type Journey, type Status, type Track } from './api';
 import { LAYERS, layerById, colorCss, type LayerDef } from './colors';
-import { SATS, satFor, useSat, ModelCompare, HazardsPanel, type SatId } from './Extras';
+import { SATS, satFor, useSatAny, ModelCompare, HazardsPanel, type SatId } from './Extras';
 import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
 
@@ -373,10 +373,11 @@ export default function App() {
   const latest = status?.latestFixUtc ? Date.parse(status.latestFixUtc) / 1000 : null;
   const stepS = gran * HOUR, offS = tzOff(nowS);
   const cellOf = (t: number) => Math.floor((t + offS) / stepS);
-  const sat = useSat(satId, playing ? Math.floor(tEff / HOUR) * HOUR : tEff, Math.floor(Date.now() / 1000)); // while playing, one satellite frame per hour like the weather (10-min frames would never finish loading)
+  const sat = useSatAny(satId, playing ? Math.floor(tEff / HOUR) * HOUR : tEff, Math.floor(Date.now() / 1000)); // while playing, one satellite frame per hour like the weather (10-min frames would never finish loading)
   // Pre-load upcoming satellite frames while playing (best effort; the previous frame stays up until the next is ready).
   useEffect(() => {
     if (satId === 'off') return;
+    if (sat?.kind === 'image') { mapRef.current?.prefetchImages(sat.ahead ?? []); return; }
     const nowSec = Math.floor(Date.now() / 1000);
     const tpls: string[] = []; let mz = 7;
     for (let k = 1; k <= Math.min(24, Math.max(4, Math.round(rate * 3))); k++) {
@@ -384,7 +385,7 @@ export default function App() {
       if (f) { tpls.push(f.url); mz = f.maxzoom; }
     }
     mapRef.current?.prefetchSat(tpls, mz);
-  }, [satId, Math.floor(tEff / HOUR), rate]); // eslint-disable-line
+  }, [satId, Math.floor(tEff / HOUR), rate, sat?.url]); // eslint-disable-line
   const isNow = live || cellOf(tEff) === cellOf(nowS); // selected time falls in the current 1h / 4h window
   const label = isNow ? 'NOW' : tEff > nowS ? 'FORECAST' : 'REPLAY';
 
@@ -452,13 +453,13 @@ export default function App() {
           <label><input type="checkbox" checked={windParts} onChange={(e) => setWindParts(e.target.checked)} /> Wind flow</label>
           <label><input type="checkbox" checked={curParts} onChange={(e) => setCurParts(e.target.checked)} /> Current flow</label>
           <label><input type="checkbox" checked={isobars} onChange={(e) => setIsobars(e.target.checked)} /> Isobars</label>
-          <label className={layer.dir ? '' : 'dis'}><input type="checkbox" disabled={!layer.dir} checked={dirArrows} onChange={(e) => setDirArrows(e.target.checked)} /> Direction arrows{!layer.dir && <small className="na-note"> (wind, wave, swell, current layers only)</small>}</label>
+          {layer.dir && <label><input type="checkbox" checked={dirArrows} onChange={(e) => setDirArrows(e.target.checked)} /> Direction arrows</label>}
           <label><input type="checkbox" checked={showRoute} onChange={(e) => setShowRoute(e.target.checked)} /> Route weather</label>
         </div>
         <label className="row"><span>Satellite</span>
           <select value={satId} onChange={(e) => setSatId(e.target.value as SatId)}><option value="off">Off</option>{SATS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
         </label>
-        {sat && <div className="lnote">Satellite observation (NASA GIBS), image time {sat.iso}{sat.clamped ? ' UTC, newest available (imagery lags real time)' : ' UTC'}.{satStat && satStat.total > 0 ? ` Tiles ${satStat.ok}/${satStat.total} loaded${satStat.bad ? `, ${satStat.bad} failed` : ''}.` : ''}</div>}
+        {sat && <div className="lnote">{sat.kind === 'image' ? 'Stored copy of a NASA GIBS satellite observation' : 'Satellite observation (NASA GIBS)'}, image time {sat.iso}{sat.clamped ? ' UTC, newest available (imagery lags real time)' : ' UTC'}.{satStat && satStat.total > 0 ? ` Tiles ${satStat.ok}/${satStat.total} loaded${satStat.bad ? `, ${satStat.bad} failed` : ''}.` : ''}</div>}
         <Legend layer={layer} />
         <div className="wx-h">Warnings</div>
         <HazardsPanel />
