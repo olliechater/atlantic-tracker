@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import { api, type Hazards } from './api';
 
 /* ---------- NASA GIBS satellite layers (observations, not model output) ---------- */
-export type SatId = 'off' | 'goes' | 'imerg' | 'sst';
+export type SatId = 'off' | 'goesir' | 'goes' | 'imerg' | 'sst';
 const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best';
 export interface SatDef { id: SatId; label: string; step: number; latencyS: number; build(iso: string): string; maxzoom: number; fmt(iso: string): string }
 const iso10 = (s: number, step: number) => new Date(Math.floor(s / step) * step * 1000).toISOString().replace('.000Z', 'Z');
 export const SATS: SatDef[] = [
-  { id: 'goes', label: 'Clouds (GOES-East, observed)', step: 600, latencyS: 90 * 60, maxzoom: 7,
+  { id: 'goesir', label: 'Clouds, infrared (GOES-East, day+night)', step: 600, latencyS: 90 * 60, maxzoom: 6,
+    build: (t) => `${GIBS}/GOES-East_ABI_Band13_Clean_Infrared/default/${t}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`, fmt: (t) => t },
+  { id: 'goes', label: 'Clouds, true colour (GOES-East, dark at night)', step: 600, latencyS: 90 * 60, maxzoom: 7,
     build: (t) => `${GIBS}/GOES-East_ABI_GeoColor/default/${t}/GoogleMapsCompatible_Level7/{z}/{y}/{x}.png`, fmt: (t) => t },
   { id: 'imerg', label: 'Rain (NASA IMERG, observed)', step: 1800, latencyS: 26 * 3600, maxzoom: 6,
     build: (t) => `${GIBS}/IMERG_Precipitation_Rate/default/${t}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`, fmt: (t) => t },
