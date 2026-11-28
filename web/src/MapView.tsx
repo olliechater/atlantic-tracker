@@ -67,8 +67,6 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       for (let lat = -80; lat <= 80; lat += 10) grat.push(line([[-180, lat], [180, lat]]));
       map.addImage('arrow', arrowImage(), { sdf: true });
       const blank = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-      map.addSource('sat', { type: 'raster', tiles: ['https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_GeoColor/default/2026-01-01T00:00:00Z/GoogleMapsCompatible_Level7/{z}/{y}/{x}.png'], tileSize: 256, maxzoom: 7 });
-      map.addLayer({ id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': 0.9 } });
       map.addSource('overlay', { type: 'image', url: blank, coordinates: gridCorners({ latMin: 0, latMax: 50, lonMin: -84, lonMax: 0 } as GridSpec) });
       map.addLayer({ id: 'overlay', type: 'raster', source: 'overlay', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-opacity': 1 } });
       map.addSource('land', { type: 'geojson', data: land });
@@ -76,7 +74,6 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addLayer({ id: 'land-line', type: 'line', source: 'land', paint: { 'line-color': '#5a7a66', 'line-width': 0.8 } });
       map.addSource('grat', { type: 'geojson', data: fc(grat) });
       map.addLayer({ id: 'grat', type: 'line', source: 'grat', paint: { 'line-color': '#ffffff', 'line-opacity': 0.07, 'line-width': 0.6 } });
-      map.moveLayer('sat', 'grat');
       map.addSource('isobars', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'isobars', type: 'line', source: 'isobars', paint: { 'line-color': '#ffffff', 'line-opacity': 0.75, 'line-width': ['case', ['==', ['get', 'major'], 1], 1.4, 0.7] } });
       map.addLayer({ id: 'isobar-labels', type: 'symbol', source: 'isobars', filter: ['==', ['get', 'major'], 1], layout: { 'symbol-placement': 'line', 'text-field': ['to-string', ['get', 'hpa']], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'symbol-spacing': 280 }, paint: { 'text-color': '#fff', 'text-halo-color': '#0a2236', 'text-halo-width': 1.5 } });
@@ -153,10 +150,35 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
     s.updateImage({ url: c.toDataURL('image/png'), coordinates: gridCorners(p.grid) });
     m.setLayoutProperty('overlay', 'visibility', 'visible');
   }, [ready, p.scalar, p.grid, p.layer, p.showScalar]);
-  useEffect(() => { const m = mapRef.current; if (!ready || !m) return;
-    if (!p.sat) { m.setLayoutProperty('sat', 'visibility', 'none'); return; }
-    (m.getSource('sat') as any).setTiles([p.sat.url]);
-    m.setLayoutProperty('sat', 'visibility', 'visible');
+  // Satellite tiles are plain <img> elements under a transparent map canvas: NASA GIBS sends no CORS headers,
+  // so MapLibre's own fetch-based raster loader is blocked in real browsers (e.g. iPhone Safari).
+  const satBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { const m = mapRef.current, box = satBox.current; if (!ready || !m || !box) return;
+    m.setPaintProperty('bg', 'background-color', p.sat ? 'rgba(0,0,0,0)' : '#0a2236');
+    const imgs = new Map<string, HTMLImageElement>();
+    const clear = () => { imgs.forEach((i) => i.remove()); imgs.clear(); };
+    if (!p.sat) { clear(); return; }
+    const url = p.sat.url, maxz = p.sat.maxzoom;
+    const lon = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
+    const lat = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
+    const tx = (lo: number, z: number) => Math.floor(((lo + 180) / 360) * 2 ** z);
+    const ty = (la: number, z: number) => Math.floor(((1 - Math.log(Math.tan((la * Math.PI) / 180) + 1 / Math.cos((la * Math.PI) / 180)) / Math.PI) / 2) * 2 ** z);
+    const update = () => {
+      const z = Math.max(1, Math.min(maxz, Math.round(m.getZoom()))), n = 2 ** z, b = m.getBounds();
+      const x0 = Math.max(0, tx(b.getWest(), z)), x1 = Math.min(n - 1, tx(b.getEast(), z));
+      const y0 = Math.max(0, ty(Math.min(85, b.getNorth()), z)), y1 = Math.min(n - 1, ty(Math.max(-85, b.getSouth()), z));
+      const want = new Set<string>();
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 64) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const k = `${z}/${y}/${x}`; want.add(k);
+        let im = imgs.get(k);
+        if (!im) { im = document.createElement('img'); im.src = url.replace('{z}', String(z)).replace('{y}', String(y)).replace('{x}', String(x)); im.draggable = false; im.className = 'sat-tile'; box.appendChild(im); imgs.set(k, im); }
+        const a = m.project([lon(x, z), lat(y, z)]), c = m.project([lon(x + 1, z), lat(y + 1, z)]);
+        im.style.transform = `translate(${a.x}px,${a.y}px)`; im.style.width = `${c.x - a.x + 0.6}px`; im.style.height = `${c.y - a.y + 0.6}px`;
+      }
+      imgs.forEach((im, k) => { if (!want.has(k)) { im.remove(); imgs.delete(k); } });
+    };
+    update(); m.on('render', update);
+    return () => { m.off('render', update); clear(); };
   }, [ready, p.sat?.url]); // eslint-disable-line
   useEffect(() => { if (!ready) return;
     src('isobars')?.setData(fc(p.showIsobars && p.pressure && p.grid ? isolines(p.pressure, p.grid, 2) : []) as any);
@@ -166,6 +188,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
 
   return (
     <div className="mapbox">
+      <div ref={satBox} className="satbox" />
       <div ref={box} className="map" />
       <canvas ref={cv} className="particles" /><canvas ref={cv2} className="particles" />
     </div>

@@ -418,7 +418,7 @@ export default function App() {
           <label><input type="checkbox" checked={windParts} onChange={(e) => setWindParts(e.target.checked)} /> Wind flow</label>
           <label><input type="checkbox" checked={curParts} onChange={(e) => setCurParts(e.target.checked)} /> Current flow</label>
           <label><input type="checkbox" checked={isobars} onChange={(e) => setIsobars(e.target.checked)} /> Isobars</label>
-          <label className={layer.dir ? '' : 'dis'}><input type="checkbox" disabled={!layer.dir} checked={dirArrows} onChange={(e) => setDirArrows(e.target.checked)} /> Direction arrows</label>
+          <label className={layer.dir ? '' : 'dis'}><input type="checkbox" disabled={!layer.dir} checked={dirArrows} onChange={(e) => setDirArrows(e.target.checked)} /> Direction arrows{!layer.dir && <small className="na-note"> (wind, wave, swell, current layers only)</small>}</label>
           <label><input type="checkbox" checked={showRoute} onChange={(e) => setShowRoute(e.target.checked)} /> Route weather</label>
         </div>
         <label className="row"><span>Satellite</span>

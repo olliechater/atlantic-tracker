@@ -134,3 +134,6 @@ button:disabled { opacity: .4; cursor: default; }
 .legend .ticks{position:relative;height:13px;font-size:10px;color:var(--mut);margin-top:3px}.legend .ticks span{position:absolute;transform:translateX(-50%)}
 .legend .ticks span:first-child{transform:none}.legend .ticks span:last-child{transform:translateX(-100%)}
 .sb-x{z-index:5}
+.mapbox{background:#0a2236}.satbox{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.sat-tile{position:absolute;left:0;top:0;transform-origin:0 0;opacity:.9;max-width:none;user-select:none;-webkit-user-drag:none}
+.na-note{display:block;font-size:10px;opacity:.7}
