@@ -54,6 +54,7 @@ export default function App() {
   // layers
   const [layerId, setLayerId] = useState('wind');
   const [showScalar, setShowScalar] = useState(true);
+  const [showNums, setShowNums] = useState(true);
   const [windParts, setWindParts] = useState(true);
   const [curParts, setCurParts] = useState(false);
   const [isobars, setIsobars] = useState(false);
@@ -191,13 +192,13 @@ export default function App() {
   const gridAvailable = !!meta?.hours.includes(gHour);
   const needed = useMemo(() => {
     const s = new Set<string>();
-    if (showScalar) s.add(layer.v);
+    if (showScalar || showNums) s.add(layer.v);
     if (dirArrows && layer.dir) s.add(layer.dir);
     if (windParts) { s.add('wind_speed_kn'); s.add('wind_dir_deg'); }
     if (curParts) { s.add('current_speed_kn'); s.add('current_dir_deg'); }
     if (isobars) s.add('pressure_hpa');
     return [...s].sort();
-  }, [layer, showScalar, dirArrows, windParts, curParts, isobars]);
+  }, [layer, showScalar, showNums, dirArrows, windParts, curParts, isobars]);
   metaRef.current = meta; neededRef.current = needed;
   const cache = useRef(new Map<string, Record<string, GridValues | null>>());
   const [gridData, setGridData] = useState<{ hour: string; data: Record<string, GridValues | null>; run: string | null } | null>(null);
@@ -361,7 +362,7 @@ export default function App() {
   return (
     <div className={`app d-${drawer ?? 'none'}`}>
       <MapView ref={mapRef} fleet={fleetPts} showFleet={showFleet || mode === 'fleet'} hbTrack={hbTrack} allTracks={otherTracks}
-        route={route} showRoute={showRoute} layer={layer} grid={g} scalar={scalar} showScalar={showScalar && gridAvailable}
+        route={route} showRoute={showRoute} layer={layer} grid={g} scalar={scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
         pressure={gd?.pressure_hpa ?? null} showIsobars={isobars && gridAvailable} dirArrows={arrows}
         windField={gridAvailable ? windField : null} currentField={gridAvailable ? currentField : null}
         onPickBoat={pickBoat} onPickFix={pickFix} onReady={() => setMapReady(true)} />
@@ -408,6 +409,7 @@ export default function App() {
         </label>
         <div className="checks">
           <label><input type="checkbox" checked={showScalar} onChange={(e) => setShowScalar(e.target.checked)} /> Colour map</label>
+          <label><input type="checkbox" checked={showNums} onChange={(e) => setShowNums(e.target.checked)} /> Values</label>
           <label><input type="checkbox" checked={windParts} onChange={(e) => setWindParts(e.target.checked)} /> Wind flow</label>
           <label><input type="checkbox" checked={curParts} onChange={(e) => setCurParts(e.target.checked)} /> Current flow</label>
           <label><input type="checkbox" checked={isobars} onChange={(e) => setIsobars(e.target.checked)} /> Isobars</label>
@@ -545,7 +547,7 @@ function Legend({ layer }: { layer: LayerDef }) {
   const grad = layer.stops.map(([v, c]) => `${c} ${((v - lo) / (hi - lo)) * 100}%`).join(',');
   return (
     <div className="legend"><div className="bar" style={{ background: `linear-gradient(90deg,${grad})` }} />
-      <div className="lab"><span>{lo}</span><span>{layer.label} ({layer.unit})</span><span>{hi}+</span></div></div>
+      <div className="lab"><span>{lo}</span><span>{layer.label} ({layer.unit})</span><span>{hi}+</span></div>{layer.note && <div className="lnote">{layer.note}</div>}</div>
   );
 }
 

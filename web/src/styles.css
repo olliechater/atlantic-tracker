@@ -119,3 +119,4 @@ button:disabled { opacity: .4; cursor: default; }
 .tl-prog span { position: relative; display: block; text-align: center; font-size: 11px; line-height: 22px; color: #dff3ff; }
 .tl-prog.err { background: rgba(80,30,20,.92); } .tl-prog.err span { color: #ffd2c8; }
 .tl-prog.bg { height: 16px; top: -16px; background: rgba(8,24,38,.7); } .tl-prog.bg span { font-size: 10px; line-height: 16px; opacity: .8; } .tl-prog.bg .fill { opacity: .35; }
+.lnote { font-size: 11px; color: var(--mut); margin-top: 4px; }

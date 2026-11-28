@@ -6,7 +6,7 @@ import landTopo from 'world-atlas/land-50m.json';
 import type { GridSpec, GridValues } from './api';
 import { colorExpr, type LayerDef } from './colors';
 import { Particles, type Field } from './particles';
-import { gridCorners, isolines, renderScalar } from './geo';
+import { bilinear, gridCorners, isolines, renderScalar } from './geo';
 
 export interface FleetPt { id: string; name: string; lat: number; lon: number; t: number; stale: boolean; hb: boolean; sel: boolean }
 export interface RoutePt { idx: number; lat: number; lon: number; v: number | null; rot: number | null }
@@ -18,7 +18,7 @@ interface Props {
   fleet: FleetPt[]; showFleet: boolean;
   hbTrack: [number, number][]; allTracks: [number, number][][];
   route: RoutePt[]; showRoute: boolean; layer: LayerDef;
-  grid: GridSpec | null; scalar: GridValues | null; showScalar: boolean;
+  grid: GridSpec | null; scalar: GridValues | null; showScalar: boolean; showNumbers: boolean;
   pressure: GridValues | null; showIsobars: boolean;
   dirArrows: { lat: number; lon: number; rot: number }[];
   windField: Field | null; currentField: Field | null;
@@ -76,6 +76,8 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addSource('isobars', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'isobars', type: 'line', source: 'isobars', paint: { 'line-color': '#ffffff', 'line-opacity': 0.75, 'line-width': ['case', ['==', ['get', 'major'], 1], 1.4, 0.7] } });
       map.addLayer({ id: 'isobar-labels', type: 'symbol', source: 'isobars', filter: ['==', ['get', 'major'], 1], layout: { 'symbol-placement': 'line', 'text-field': ['to-string', ['get', 'hpa']], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'symbol-spacing': 280 }, paint: { 'text-color': '#fff', 'text-halo-color': '#0a2236', 'text-halo-width': 1.5 } });
+      map.addSource('numbers', { type: 'geojson', data: EMPTY as any });
+      map.addLayer({ id: 'numbers', type: 'symbol', source: 'numbers', layout: { 'text-field': ['get', 't'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-allow-overlap': false, 'text-padding': 6 }, paint: { 'text-color': '#ffffff', 'text-halo-color': 'rgba(6,20,31,.85)', 'text-halo-width': 1.6 } });
       map.addSource('dirarrows', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'dirarrows', type: 'symbol', source: 'dirarrows', layout: { 'icon-image': 'arrow', 'icon-size': 0.34, 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': '#ffffff', 'icon-opacity': 0.8 } });
       map.addSource('tracks', { type: 'geojson', data: EMPTY as any });
@@ -119,6 +121,24 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
   useEffect(() => { const m = mapRef.current; if (!ready || !m) return;
     m.setPaintProperty('route-pts', 'circle-color', ['case', ['has', 'v'], colorExpr(p.layer.stops, 'v'), '#8a98a5']);
   }, [ready, p.layer]);
+  // Grid of numbers: values at lattice nodes in view; denser lattice (bilinear between model points) as you zoom in.
+  useEffect(() => {
+    const m = mapRef.current; if (!ready || !m) return;
+    const draw = () => {
+      if (!p.showNumbers || !p.scalar || !p.grid) { src('numbers')?.setData(fc([]) as any); return; }
+      const z = m.getZoom(), b = m.getBounds(), g = p.grid;
+      const step = z < 3.6 ? 4 : z < 4.8 ? 2 : z < 5.8 ? 1 : z < 6.8 ? 0.5 : 0.25;
+      const la0 = Math.max(g.latMin, Math.ceil(b.getSouth() / step) * step), la1 = Math.min(g.latMax, b.getNorth());
+      const lo0 = Math.max(g.lonMin, Math.ceil(b.getWest() / step) * step), lo1 = Math.min(g.lonMax, b.getEast());
+      const feats: any[] = []; const d = p.layer.decimals;
+      for (let la = la0; la <= la1 && feats.length < 2500; la += step) for (let lo = lo0; lo <= lo1 && feats.length < 2500; lo += step) {
+        const v = bilinear(p.scalar, g, la, lo); if (v == null) continue;
+        feats.push(pt(lo, la, { t: d === 0 ? String(Math.round(v)) : v.toFixed(d) }));
+      }
+      src('numbers')?.setData(fc(feats) as any);
+    };
+    draw(); m.on('moveend', draw); return () => { m.off('moveend', draw); };
+  }, [ready, p.scalar, p.grid, p.layer, p.showNumbers]); // eslint-disable-line
   useEffect(() => { if (!ready) return; src('dirarrows')?.setData(fc(p.dirArrows.map((a) => pt(a.lon, a.lat, { rot: a.rot }))) as any); }, [ready, p.dirArrows]);
 
   useEffect(() => { const m = mapRef.current; if (!ready || !m) return;

@@ -37,6 +37,8 @@ const SPECS: Spec[] = [
       wind_gusts_10m: ['wind_gust_kn', 1],
       pressure_msl: ['pressure_hpa', 1],
       temperature_2m: ['air_temp_c', 1],
+      precipitation_probability: ['precip_prob_pct', 0], // model/ensemble chance of measurable rain in the hour
+      cloud_cover: ['cloud_pct', 0],
       precipitation: ['precip_mm', 2],   // mm in the preceding hour (model)
       cape: ['cape_jkg', 0],             // convective available potential energy: thunderstorm potential
     },
@@ -197,8 +199,10 @@ export function planPastDays(db: DatabaseSync, nowMs = Date.now()): number {
   const first = (db.prepare(`SELECT MIN(ts_utc) t FROM fixes`).get() as any)?.t as string | undefined;
   const oldest = gridMeta(db).hours[0];
   const last = lastGridRun(db);
+  const haveVars = gridMeta(db).vars;
+  const newVars = ALL_VARS.some((v) => !haveVars.includes(v)); // a variable added since the stored hours were fetched
   const firstMs = first ? Date.parse(first) : nowMs - 6 * 86400_000;
-  let fromMs = oldest && Date.parse(oldest + ':00Z') <= firstMs + 3600_000 ? nowMs - 86400_000 : firstMs;
-  if (last && fromMs > Date.parse(last.ran_utc) - 3600_000) fromMs = Date.parse(last.ran_utc) - 3600_000;
+  let fromMs = oldest && Date.parse(oldest + ':00Z') <= firstMs + 3600_000 && !newVars ? nowMs - 86400_000 : firstMs;
+  if (last && !newVars && fromMs > Date.parse(last.ran_utc) - 3600_000) fromMs = Date.parse(last.ran_utc) - 3600_000;
   return Math.min(92, Math.max(1, Math.ceil((nowMs - fromMs) / 86400_000) + 1));
 }
