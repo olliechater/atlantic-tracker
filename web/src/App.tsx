@@ -181,6 +181,13 @@ export default function App() {
     return tracks.filter((t) => t.id !== hb?.id).map((t) => t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo])).filter((t) => t.length > 1);
   }, [allTracks, tracks, hb, Math.floor(tEff / 1800)]); // eslint-disable-line
 
+  // Any boat picked from the list gets its own highlighted trail up to the selected time (Hummingbird keeps its gold one).
+  const selTrackPts = useMemo<[number, number][]>(() => {
+    if (!sel || sel === hb?.id) return [];
+    const t = tracks.find((x) => x.id === sel); if (!t) return [];
+    return t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo]);
+  }, [sel, tracks, hb, tEff]);
+
   const jIdx = useMemo(() => { let r = -1; for (let i = 0; i < journey.length; i++) { if (Date.parse(journey[i].ts_utc) / 1000 <= tEff) r = i; else break; } return r; }, [journey, tEff]);
   const route: RoutePt[] = useMemo(() => {
     const out: RoutePt[] = []; const dkey = layer.dir ?? 'wind_dir_deg'; const kind = layer.dir ? layer.dirKind : 'from';
@@ -345,7 +352,12 @@ export default function App() {
 
   const pickBoat = (id: string) => { setSel(id); setDrawer('info'); };
   const pickFix = (idx: number) => { const j = journey[idx]; if (!j) return; setPlaying(false); setT(Date.parse(j.ts_utc) / 1000); setSel(hb?.id ?? null); setDrawer('info'); };
-  const jumpTo = (id: string) => { const b = fleetAt.find((x) => x.id === id); setSel(id); if (b) mapRef.current?.flyTo(b.lat, b.lon, Math.max(5, 0)); setDrawer(null); };
+  const jumpTo = (id: string) => {
+    const b = fleetAt.find((x) => x.id === id), t = tracks.find((x) => x.id === id); setSel(id);
+    if (t && id !== hb?.id) { const i = lastAtOrBefore(t.pts, tEff); mapRef.current?.fitBoats(t.pts.slice(0, i + 1).map(([, la, lo]) => [la, lo] as [number, number]), 7); }
+    else if (b) mapRef.current?.flyTo(b.lat, b.lon, 5);
+    setDrawer('info');
+  };
 
   /* ---------- panels ---------- */
   const selBoat = fleetAt.find((b) => b.id === sel) ?? null;
@@ -376,7 +388,7 @@ export default function App() {
 
   return (
     <div className={`app d-${drawer ?? 'none'} ${sbOpen ? '' : 'sb-closed'}`}>
-      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet || mode === 'fleet'} hbTrack={hbTrack} allTracks={otherTracks}
+      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet || mode === 'fleet'} selTrack={selTrackPts} hbTrack={hbTrack} allTracks={otherTracks}
         route={route} showRoute={showRoute} layer={layer} grid={g} scalar={scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
         pressure={gd?.pressure_hpa ?? null} showIsobars={isobars && gridAvailable} dirArrows={arrows}
         windField={gridAvailable ? windField : null} currentField={gridAvailable ? currentField : null}

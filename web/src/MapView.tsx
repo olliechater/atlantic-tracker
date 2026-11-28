@@ -17,7 +17,7 @@ export interface MapHandle {
 }
 interface Props {
   fleet: FleetPt[]; showFleet: boolean;
-  hbTrack: [number, number][]; allTracks: [number, number][][];
+  hbTrack: [number, number][]; selTrack: [number, number][]; allTracks: [number, number][][];
   route: RoutePt[]; showRoute: boolean; layer: LayerDef;
   grid: GridSpec | null; scalar: GridValues | null; showScalar: boolean; showNumbers: boolean;
   sat: { url: string; maxzoom: number } | null;
@@ -100,6 +100,9 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addLayer({ id: 'dirarrows', type: 'symbol', source: 'dirarrows', layout: { 'icon-image': 'arrow', 'icon-size': 0.34, 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': '#ffffff', 'icon-opacity': 0.8 } });
       map.addSource('tracks', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'tracks', type: 'line', source: 'tracks', paint: { 'line-color': '#7fd1ff', 'line-opacity': 0.4, 'line-width': 1 } });
+      map.addSource('seltrack', { type: 'geojson', data: EMPTY as any });
+      map.addLayer({ id: 'seltrack-case', type: 'line', source: 'seltrack', paint: { 'line-color': '#000', 'line-opacity': 0.5, 'line-width': 6 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+      map.addLayer({ id: 'seltrack', type: 'line', source: 'seltrack', paint: { 'line-color': '#4de1ff', 'line-width': 3.2 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
       map.addSource('hbtrack', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'hbtrack-case', type: 'line', source: 'hbtrack', paint: { 'line-color': '#000', 'line-opacity': 0.5, 'line-width': 6 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
       map.addLayer({ id: 'hbtrack', type: 'line', source: 'hbtrack', paint: { 'line-color': '#ffb300', 'line-width': 3.2 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
@@ -134,6 +137,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
   useEffect(() => { if (!ready) return;
     src('fleet')?.setData(fc(p.showFleet ? p.fleet.map((b) => pt(b.lon, b.lat, { id: b.id, name: b.name, stale: b.stale ? 1 : 0, hb: b.hb ? 1 : 0, sel: b.sel ? 1 : 0 })) : p.fleet.filter((b) => b.hb || b.sel).map((b) => pt(b.lon, b.lat, { id: b.id, name: b.name, stale: b.stale ? 1 : 0, hb: b.hb ? 1 : 0, sel: b.sel ? 1 : 0 }))) as any);
   }, [ready, p.fleet, p.showFleet]);
+  useEffect(() => { if (!ready) return; src('seltrack')?.setData(fc(p.selTrack.length > 1 ? [line(p.selTrack.map(([la, lo]) => [lo, la]))] : []) as any); }, [ready, p.selTrack]);
   useEffect(() => { if (!ready) return; src('hbtrack')?.setData(fc(p.hbTrack.length > 1 ? [line(p.hbTrack.map(([la, lo]) => [lo, la]))] : []) as any); }, [ready, p.hbTrack]);
   useEffect(() => { if (!ready) return; src('tracks')?.setData(fc(p.allTracks.map((t) => line(t.map(([la, lo]) => [lo, la])))) as any); }, [ready, p.allTracks]);
   useEffect(() => { if (!ready) return; src('route')?.setData(fc(p.showRoute ? p.route.map((r) => pt(r.lon, r.lat, { idx: r.idx, ...(r.v != null ? { v: r.v } : {}), ...(r.rot != null ? { rot: r.rot } : {}) })) : []) as any); }, [ready, p.route, p.showRoute]);
