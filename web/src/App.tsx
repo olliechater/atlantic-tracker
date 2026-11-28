@@ -7,6 +7,15 @@ import { bearing, currentUV, haversineNm, windUV } from './geo';
 
 const STALE_S = 8 * 3600;
 const HOUR = 3600;
+/** Tiny tick under the finger: Vibration API where it exists (Android), the iOS Safari switch trick elsewhere. Best effort. */
+function haptic() {
+  try {
+    if (navigator.vibrate) { navigator.vibrate(8); return; }
+    const l = document.createElement('label'); l.setAttribute('aria-hidden', 'true'); l.style.display = 'none';
+    const i = document.createElement('input'); i.type = 'checkbox'; i.setAttribute('switch', ''); l.appendChild(i);
+    document.head.appendChild(l); l.click(); document.head.removeChild(l);
+  } catch { /* no haptics here */ }
+}
 const isTouch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
 
 /** All times are shown in the viewer's own timezone (device setting); data stays UTC underneath. */
@@ -537,8 +546,29 @@ function SnapStrip({ n, stride, sel, onSel, render, className, gap = 6, bare }: 
     const i = Math.min(Math.max(Math.round(el.scrollLeft / stride), 0), n - 1);
     if (i !== selRef.current) onSel(i);
   };
+  // Click-and-drag with a mouse (touch already swipes natively).
+  const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null);
+  const suppress = useRef(false);
+  const onDown = (e: React.PointerEvent) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return; const el = ref.current; if (!el) return;
+    drag.current = { x: e.clientX, left: el.scrollLeft, moved: false }; el.style.scrollSnapType = 'none'; user.current = true; el.setPointerCapture(e.pointerId);
+  };
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current, el = ref.current; if (!d || !el) return;
+    if (Math.abs(e.clientX - d.x) > 3) d.moved = true;
+    el.scrollLeft = d.left - (e.clientX - d.x);
+  };
+  const onUp = (e: React.PointerEvent) => {
+    const d = drag.current, el = ref.current; if (!d || !el) return; drag.current = null; suppress.current = d.moved; window.setTimeout(() => { suppress.current = false; }, 50);
+    el.releasePointerCapture(e.pointerId); el.style.scrollSnapType = '';
+    const i = Math.min(Math.max(Math.round(el.scrollLeft / stride), 0), n - 1);
+    el.scrollTo({ left: i * stride, behavior: 'smooth' }); onSel(i);
+    window.setTimeout(() => { user.current = false; }, 300);
+  };
   return (
-    <div className={`strip ${className ?? ''}`} ref={ref} onScroll={onScroll} style={{ paddingLeft: pad, paddingRight: pad }}>
+    <div className={`strip ${className ?? ''}`} ref={ref} onScroll={onScroll} style={{ paddingLeft: pad, paddingRight: pad }}
+      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+      onClickCapture={(e) => { if (drag.current?.moved || suppress.current) { e.stopPropagation(); e.preventDefault(); } }}>
       {Array.from({ length: n }, (_, i) => (
         bare
           ? <div key={i} className={`tick${i === sel ? ' sel' : ''}`} style={{ width: stride }} onClick={() => { user.current = false; onSel(i); }}>{render(i)}</div>
@@ -563,7 +593,7 @@ function TimeStrips({ tMin, tMax, tEff, nowS, onPick }: { tMin: number; tMax: nu
         render={(i) => { const d = d0 + i * DAY, dt = new Date((d + off) * 1000); return <><span className="d1">{WD[dt.getUTCDay()]} <small>{dt.getUTCDate()}</small></span>{d === dayStart(nowS) && <i className="dot" />}</>; }} />
       <div className="ruler">
         <div className="rnow">{(() => { const dt = new Date((tEff + off) * 1000); return `${WD[dt.getUTCDay()]} ${dt.getUTCDate()} · ${String(dt.getUTCHours()).padStart(2, '0')}:${String(dt.getUTCMinutes()).padStart(2, '0')}`; })()}</div>
-        <SnapStrip bare gap={0} className="hours" n={nH} stride={12} sel={hIdx} onSel={(i) => pick(h0 + i * step)}
+        <SnapStrip bare gap={0} className="hours" n={nH} stride={12} sel={hIdx} onSel={(i) => { const hr = new Date((h0 + i * step + off) * 1000).getUTCHours(); if (i !== hIdx && hr % 4 === 0) haptic(); pick(h0 + i * step); }}
           render={(i) => {
             const a = h0 + i * step, dt = new Date((a + off) * 1000), hr = dt.getUTCHours(), big = hr % 4 === 0, now = nowS >= a && nowS < a + step;
             return <><i className={`tk ${big ? 'big' : 'small'}${now ? ' isnow' : ''}`} />{big && <span className="tl">{String(hr).padStart(2, '0')}:00</span>}</>;

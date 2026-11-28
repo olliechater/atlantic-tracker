@@ -10,7 +10,7 @@ import { openDb, insertFixes } from './db.ts';
 import { pollOnce } from './poll.ts';
 import { fetchHazards } from './hazards.ts';
 import { restoreSat, updateSat, writeSatIndex } from './sat.ts';
-import { journeyWithWeather } from './weather.ts';
+import { journeyFilled } from './journey.ts';
 import { ALL_VARS, gridMeta, getGrid, initGridTables, lastGridRun, planPastDays, refreshGrid } from './grid.ts';
 
 const outDir = process.argv[2] ?? 'site';
@@ -79,7 +79,7 @@ async function exportSite(db: ReturnType<typeof openDb>) {
     b.pts.push([t, Math.round(r.lat * 1e5) / 1e5, Math.round(r.lon * 1e5) / 1e5]);
   }
   w('tracks.json', { boats: [...m.values()] });
-  w('journey.json', journeyWithWeather(db, cfg.boat));
+  w('journey.json', journeyFilled(db, cfg.boat));
 
   const meta = gridMeta(db);
   w('grid-meta.json', meta);

@@ -3,7 +3,7 @@ import { readFileSync, existsSync, statSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { journeyWithWeather } from './weather.ts';
+import { journeyFilled } from './journey.ts';
 import { fetchHazards, type Hazards } from './hazards.ts';
 import { gridMeta, getGrid, lastGridRun, gridProgress } from './grid.ts';
 
@@ -44,7 +44,7 @@ export function createApp(opts: { dbPath: string; webDir: string; boat: string; 
     return { boats: [...m.values()] };
   });
 
-  const journey = memo(30_000, () => journeyWithWeather(db, opts.boat));
+  const journey = memo(30_000, () => journeyFilled(db, opts.boat));
 
   const status = () => {
     const last = db.prepare(`SELECT MAX(ts_utc) t, COUNT(*) n FROM fixes`).get() as any;

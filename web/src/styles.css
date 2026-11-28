@@ -189,3 +189,4 @@ button:disabled { opacity: .4; cursor: default; }
 .checks{margin-bottom:18px!important}
 .wx label.row{margin-top:6px}
 .wx label.row + .lnote{margin-top:8px}
+.strip{touch-action:pan-x;cursor:grab}.strip:active{cursor:grabbing}.tick .tk,.tick .tl{pointer-events:none}
