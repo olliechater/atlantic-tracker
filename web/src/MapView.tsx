@@ -13,7 +13,7 @@ export interface RoutePt { idx: number; lat: number; lon: number; v: number | nu
 export interface MapHandle {
   fitBoats(pts: [number, number][], maxZoom?: number): void;
   flyTo(lat: number, lon: number, zoom?: number): void;
-  satUrls(template: string, maxzoom: number): string[];
+  prefetchSat(templates: string[], maxzoom: number): void;
 }
 interface Props {
   fleet: FleetPt[]; showFleet: boolean;
@@ -65,7 +65,14 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       const narrow = window.innerWidth < 800;
       m.fitBounds(b, { padding: narrow ? { top: 90, bottom: 260, left: 30, right: 30 } : { top: 80, bottom: 120, left: 340, right: 340 }, maxZoom, duration: 900 });
     },
-    satUrls(template, maxzoom) { const m = mapRef.current; if (!m) return []; const t = tilesFor(m, maxzoom); return t.list.map(([x, y]) => template.replace('{z}', String(t.z)).replace('{y}', String(y)).replace('{x}', String(x))); },
+    prefetchSat(templates, maxzoom) { // load upcoming frames into detached <img>s kept in memory (NASA tiles are not browser-cacheable)
+      const m = mapRef.current; if (!m) return; const t = tilesFor(m, maxzoom); const pool = satPool.current;
+      for (const tpl of templates) {
+        let mp = pool.get(tpl); if (!mp) { mp = new Map(); pool.set(tpl, mp); }
+        for (const [x, y] of t.list) { const k = `${t.z}/${y}/${x}`; if (!mp.has(k)) { const im = new Image(); im.src = tpl.replace('{z}', String(t.z)).replace('{y}', String(y)).replace('{x}', String(x)); mp.set(k, im); } }
+      }
+      while (pool.size > 48) pool.delete(pool.keys().next().value!);
+    },
     flyTo(lat, lon, zoom) { mapRef.current?.flyTo({ center: [lon, lat], zoom: zoom ?? Math.max(mapRef.current.getZoom(), 5), duration: 900 }); },
   }));
 
@@ -173,6 +180,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
   }, [ready, p.scalar, p.grid, p.layer, p.showScalar]);
   // Satellite tiles are plain <img> elements under a transparent map canvas: NASA GIBS sends no CORS headers,
   // so MapLibre's own fetch-based raster loader is blocked in real browsers (e.g. iPhone Safari).
+  const satPool = useRef(new Map<string, Map<string, HTMLImageElement>>());
   const satBox = useRef<HTMLDivElement>(null);
   const satSt = useRef({ url: '', cur: new Map<string, HTMLImageElement>(), old: new Set<HTMLImageElement>(), ok: 0, bad: 0 });
   useEffect(() => { const m = mapRef.current, box = satBox.current; if (!ready || !m || !box) return;
@@ -199,10 +207,16 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
         const k = `${t.z}/${y}/${x}`; want.add(k);
         let im = st.cur.get(k);
         if (!im) {
-          im = document.createElement('img'); im.draggable = false; im.className = 'sat-tile'; im.style.opacity = '0';
+          const pooled = satPool.current.get(url)?.get(k); satPool.current.get(url)?.delete(k);
+          im = pooled ?? document.createElement('img');
+          im.draggable = false; im.className = 'sat-tile';
           im.dataset.z = String(t.z); im.dataset.x = String(x); im.dataset.y = String(y);
-          const el = im; el.onload = () => { el.style.opacity = ''; st.ok++; settle(); }; el.onerror = () => { st.bad++; settle(); };
-          im.src = url.replace('{z}', String(t.z)).replace('{y}', String(y)).replace('{x}', String(x));
+          const el = im;
+          if (pooled && el.complete && el.naturalWidth > 0) { el.style.opacity = ''; st.ok++; }
+          else {
+            el.style.opacity = '0'; el.onload = () => { el.style.opacity = ''; st.ok++; settle(); }; el.onerror = () => { st.bad++; settle(); };
+            if (!pooled) el.src = url.replace('{z}', String(t.z)).replace('{y}', String(y)).replace('{x}', String(x));
+          }
           box.appendChild(im); st.cur.set(k, im);
         }
         place(im);

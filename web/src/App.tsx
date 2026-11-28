@@ -376,13 +376,15 @@ export default function App() {
   const sat = useSat(satId, playing ? Math.floor(tEff / HOUR) * HOUR : tEff, Math.floor(Date.now() / 1000)); // while playing, one satellite frame per hour like the weather (10-min frames would never finish loading)
   // Pre-load upcoming satellite frames while playing (best effort; the previous frame stays up until the next is ready).
   useEffect(() => {
-    if (satId === 'off' || !playing) return;
+    if (satId === 'off') return;
     const nowSec = Math.floor(Date.now() / 1000);
-    for (let k = 1; k <= 8; k++) {
-      const f = satFor(satId, Math.min(Math.floor(tEff / HOUR) * HOUR + k * Math.max(1, rate) * HOUR, tMax), nowSec);
-      if (f) for (const u of mapRef.current?.satUrls(f.url, f.maxzoom) ?? []) { const im = new Image(); im.src = u; }
+    const tpls: string[] = []; let mz = 7;
+    for (let k = 1; k <= Math.min(24, Math.max(4, Math.round(rate * 3))); k++) {
+      const f = satFor(satId, Math.min(Math.floor(tEff / HOUR) * HOUR + k * HOUR, tMax), nowSec);
+      if (f) { tpls.push(f.url); mz = f.maxzoom; }
     }
-  }, [satId, playing, Math.floor(tEff / HOUR), rate]); // eslint-disable-line
+    mapRef.current?.prefetchSat(tpls, mz);
+  }, [satId, Math.floor(tEff / HOUR), rate]); // eslint-disable-line
   const isNow = live || cellOf(tEff) === cellOf(nowS); // selected time falls in the current 1h / 4h window
   const label = isNow ? 'NOW' : tEff > nowS ? 'FORECAST' : 'REPLAY';
 
@@ -417,7 +419,7 @@ export default function App() {
         <button className="circ playbtn" onClick={togglePlay} aria-label="Play">{playing ? '❚❚' : '▶'}</button>
       </div>
       <button className="wxpill" onClick={() => setDrawer(drawer === 'wx' ? null : 'wx')} aria-label="Weather layers">
-        <span className="pi">☰</span><span><b>{layer.label.replace(/ \(.*\)/, '')}</b><small>{layer.unit}{sat ? ' · satellite' : ''}</small></span>
+        <span className="pi">☰</span><span><b>{layer.label.replace(/ \(.*\)/, '')}</b><small>{layer.unit}{sat ? (satStat && satStat.ok + satStat.bad < satStat.total ? ` · loading clouds ${satStat.ok}/${satStat.total}` : ' · satellite') : ''}</small></span>
       </button>
 
       <aside className="sidebar">
