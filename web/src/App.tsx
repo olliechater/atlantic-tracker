@@ -444,7 +444,7 @@ export default function App() {
       <div className="playcol">
         <div className={`tag ${buffering ? 'buffering' : label.toLowerCase()}`}>{buffering ? 'LOADING' : label}</div>
         <select className="rate pillsel" value={rate} onChange={(e) => setRate(Number(e.target.value))} aria-label="Playback speed">
-          <option value={1}>1 h/s</option><option value={6}>6 h/s</option><option value={12}>12 h/s</option><option value={24}>1 d/s</option><option value={72}>3 d/s</option>
+          <option value={1}>1 h/s</option><option value={4}>4 h/s</option><option value={24}>1 d/s</option>
         </select>
         <div className="playrow">
           <button className="circ pb" onClick={() => play(-1)} aria-label="Play backwards">{playing && dir < 0 ? '❚❚' : '◀'}</button>
