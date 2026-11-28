@@ -106,6 +106,7 @@ export function useSat(id: SatId, tSec: number, nowSec: number) {
   useEffect(() => {
     let on = true;
     if (!base || !d) { setRes(null); return; }
+    if (!base.clamped) { setRes(base); return; } // past imagery exists: no probe round-trip (keeps playback snappy)
     (async () => {
       let t = Math.min(tSec, nowSec - d.latencyS);
       for (let k = 0; k < 14; k++, t -= d.step) {

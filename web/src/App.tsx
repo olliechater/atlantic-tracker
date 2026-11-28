@@ -373,16 +373,16 @@ export default function App() {
   const latest = status?.latestFixUtc ? Date.parse(status.latestFixUtc) / 1000 : null;
   const stepS = gran * HOUR, offS = tzOff(nowS);
   const cellOf = (t: number) => Math.floor((t + offS) / stepS);
-  const sat = useSat(satId, tEff, Math.floor(Date.now() / 1000));
+  const sat = useSat(satId, playing ? Math.floor(tEff / HOUR) * HOUR : tEff, Math.floor(Date.now() / 1000)); // while playing, one satellite frame per hour like the weather (10-min frames would never finish loading)
   // Pre-load upcoming satellite frames while playing (best effort; the previous frame stays up until the next is ready).
   useEffect(() => {
     if (satId === 'off' || !playing) return;
     const nowSec = Math.floor(Date.now() / 1000);
-    for (let k = 1; k <= 6; k++) {
-      const f = satFor(satId, Math.min(tEff + k * gran * HOUR, tMax), nowSec);
+    for (let k = 1; k <= 8; k++) {
+      const f = satFor(satId, Math.min(Math.floor(tEff / HOUR) * HOUR + k * Math.max(1, rate) * HOUR, tMax), nowSec);
       if (f) for (const u of mapRef.current?.satUrls(f.url, f.maxzoom) ?? []) { const im = new Image(); im.src = u; }
     }
-  }, [satId, playing, Math.floor(tEff / (gran * HOUR)), gran]); // eslint-disable-line
+  }, [satId, playing, Math.floor(tEff / HOUR), rate]); // eslint-disable-line
   const isNow = live || cellOf(tEff) === cellOf(nowS); // selected time falls in the current 1h / 4h window
   const label = isNow ? 'NOW' : tEff > nowS ? 'FORECAST' : 'REPLAY';
 
