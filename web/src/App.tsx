@@ -467,7 +467,7 @@ export default function App() {
         <div className="tl-top">
           <button className="play" onClick={togglePlay} aria-label="Play">{playing ? '❚❚' : '▶'}</button>
           <select className="rate" value={rate} onChange={(e) => setRate(Number(e.target.value))}>
-            <option value={6}>6 h/s</option><option value={12}>12 h/s</option><option value={24}>1 d/s</option><option value={72}>3 d/s</option>
+            <option value={1}>1 h/s</option><option value={6}>6 h/s</option><option value={12}>12 h/s</option><option value={24}>1 d/s</option><option value={72}>3 d/s</option>
           </select>
           <div className={`tag ${buffering ? 'buffering' : label.toLowerCase()}`}>{buffering ? 'LOADING' : label}</div>
           <div className="when"><span>{fmtDateL(tEff)}</span><span>{fmtTimeL(tEff)}</span></div>
