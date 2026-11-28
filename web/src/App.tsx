@@ -370,7 +370,7 @@ export default function App() {
         route={route} showRoute={showRoute} layer={layer} grid={g} scalar={scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
         pressure={gd?.pressure_hpa ?? null} showIsobars={isobars && gridAvailable} dirArrows={arrows}
         windField={gridAvailable ? windField : null} currentField={gridAvailable ? currentField : null}
-        onPickBoat={pickBoat} onPickFix={pickFix} onReady={() => setMapReady(true)} />
+        onPickBoat={pickBoat} onPickFix={pickFix} onReady={() => setMapReady(true)} onMapClick={() => { setSbOpen(false); setDrawer(null); }} />
 
       <header className="topbar">
         <button className="iconbtn" onClick={() => (window.innerWidth < 900 ? setDrawer(drawer === 'fleet' ? null : 'fleet') : setSbOpen(!sbOpen))} aria-label="Boats" title="Boat list">☰</button>
@@ -558,10 +558,15 @@ function TimeStrips({ tMin, tMax, tEff, nowS, pings, onPick, gran, setGran }: { 
 
 function Legend({ layer }: { layer: LayerDef }) {
   const lo = layer.stops[0][0], hi = layer.stops[layer.stops.length - 1][0];
-  const grad = layer.stops.map(([v, c]) => `${c} ${((v - lo) / (hi - lo)) * 100}%`).join(',');
+  const pos = layer.pos ?? ((v: number) => ((v - lo) / (hi - lo)) * 100);
+  const grad = layer.stops.map(([v, c]) => `${c} ${pos(v)}%`).join(',');
   return (
     <div className="legend"><div className="bar" style={{ background: `linear-gradient(90deg,${grad})` }} />
-      <div className="lab"><span>{lo}</span><span>{layer.label} ({layer.unit})</span><span>{hi}+</span></div>{layer.note && <div className="lnote">{layer.note}</div>}</div>
+      {layer.ticks
+        ? <div className="ticks">{layer.ticks.map((t) => <span key={t} style={{ left: `${pos(t)}%` }}>{t}</span>)}</div>
+        : <div className="lab"><span>{lo}</span><span>{layer.label} ({layer.unit})</span><span>{hi}+</span></div>}
+      {layer.ticks && <div className="lab"><span /><span>{layer.label} ({layer.unit})</span><span /></div>}
+      {layer.note && <div className="lnote">{layer.note}</div>}</div>
   );
 }
 

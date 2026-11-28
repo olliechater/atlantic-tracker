@@ -131,3 +131,6 @@ button:disabled { opacity: .4; cursor: default; }
   .info{top:calc(50% - 4px);max-height:calc(50% + 4px - var(--tl) - var(--nav) - 12px)}
 }
 .haz a,.cmp-note a{color:#7fd1ff}
+.legend .ticks{position:relative;height:13px;font-size:10px;color:var(--mut);margin-top:3px}.legend .ticks span{position:absolute;transform:translateX(-50%)}
+.legend .ticks span:first-child{transform:none}.legend .ticks span:last-child{transform:translateX(-100%)}
+.sb-x{z-index:5}

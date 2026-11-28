@@ -23,7 +23,7 @@ interface Props {
   pressure: GridValues | null; showIsobars: boolean;
   dirArrows: { lat: number; lon: number; rot: number }[];
   windField: Field | null; currentField: Field | null;
-  onPickBoat(id: string): void; onPickFix(idx: number): void; onReady(): void;
+  onPickBoat(id: string): void; onPickFix(idx: number): void; onReady(): void; onMapClick(): void;
 }
 const EMPTY = { type: 'FeatureCollection', features: [] as any[] };
 const pt = (lon: number, lat: number, properties: any = {}) => ({ type: 'Feature', properties, geometry: { type: 'Point', coordinates: [lon, lat] } });
@@ -56,7 +56,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
     const map = new maplibregl.Map({
       container: box.current!, attributionControl: { compact: true },
       style: { version: 8, glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf', sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#0a2236' } }] },
-      center: [-35, 24], zoom: 3.1, minZoom: 1.6, maxZoom: 11, dragRotate: false, pitchWithRotate: false,
+      center: [-35, 24], zoom: 3.1, minZoom: 1.6, maxZoom: 11, dragRotate: false, maxPitch: 0, pitch: 0, pitchWithRotate: false,
     });
     map.touchZoomRotate.disableRotation();
     mapRef.current = map;
@@ -68,7 +68,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addImage('arrow', arrowImage(), { sdf: true });
       const blank = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
       map.addSource('sat', { type: 'raster', tiles: ['https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_GeoColor/default/2026-01-01T00:00:00Z/GoogleMapsCompatible_Level7/{z}/{y}/{x}.png'], tileSize: 256, maxzoom: 7 });
-      map.addLayer({ id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': 0.85 } });
+      map.addLayer({ id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': 0.9 } });
       map.addSource('overlay', { type: 'image', url: blank, coordinates: gridCorners({ latMin: 0, latMax: 50, lonMin: -84, lonMax: 0 } as GridSpec) });
       map.addLayer({ id: 'overlay', type: 'raster', source: 'overlay', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-opacity': 1 } });
       map.addSource('land', { type: 'geojson', data: land });
@@ -76,6 +76,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addLayer({ id: 'land-line', type: 'line', source: 'land', paint: { 'line-color': '#5a7a66', 'line-width': 0.8 } });
       map.addSource('grat', { type: 'geojson', data: fc(grat) });
       map.addLayer({ id: 'grat', type: 'line', source: 'grat', paint: { 'line-color': '#ffffff', 'line-opacity': 0.07, 'line-width': 0.6 } });
+      map.moveLayer('sat', 'grat');
       map.addSource('isobars', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'isobars', type: 'line', source: 'isobars', paint: { 'line-color': '#ffffff', 'line-opacity': 0.75, 'line-width': ['case', ['==', ['get', 'major'], 1], 1.4, 0.7] } });
       map.addLayer({ id: 'isobar-labels', type: 'symbol', source: 'isobars', filter: ['==', ['get', 'major'], 1], layout: { 'symbol-placement': 'line', 'text-field': ['to-string', ['get', 'hpa']], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'symbol-spacing': 280 }, paint: { 'text-color': '#fff', 'text-halo-color': '#0a2236', 'text-halo-width': 1.5 } });
@@ -101,6 +102,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
 
       const pickBoat = (e: any) => { const f = e.features?.[0]; if (f) cb.current.onPickBoat(String(f.properties.id)); };
       for (const l of ['fleet', 'hb', 'hb-halo']) map.on('click', l, pickBoat);
+      map.on('click', (e) => { if (!map.queryRenderedFeatures(e.point, { layers: ['fleet', 'hb', 'hb-halo', 'route-pts'] }).length) cb.current.onMapClick(); });
       map.on('click', 'route-pts', (e) => { const f = e.features?.[0]; if (f) cb.current.onPickFix(Number(f.properties.idx)); });
       for (const l of ['fleet', 'hb', 'route-pts']) {
         map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
