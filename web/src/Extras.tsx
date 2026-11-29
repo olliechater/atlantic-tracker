@@ -122,8 +122,8 @@ export function useSat(id: SatId, tSec: number, nowSec: number) {
 
 /* ---------- Stored copies of the satellite imagery, hosted with the site (see src/sat.ts) ---------- */
 interface SatIdx { bbox: { west: number; south: number; east: number; north: number }; layers: Record<string, { label: string; ext: string; stepS: number; frames: string[]; bbox?: SatIdx['bbox'] }> }
-const STORED: Partial<Record<SatId, string>> = { goesir: 'ir3', imerg: 'imerg', sst: 'sst' };
-const FALLBACK: Record<string, string> = { ir3: 'ir2' }; // older, softer copy until the sharper layer has frames
+const STORED: Partial<Record<SatId, string>> = { goesir: 'ir3', goes: 'gc', imerg: 'imerg', sst: 'sst2' };
+const FALLBACK: Record<string, string> = { ir3: 'ir2', sst2: 'sst' }; // older, softer copy until the sharper layer has frames
 const layerFor = (id: SatId, idx: SatIdx | null) => { const s = STORED[id]; if (!s || !idx) return s; return idx.layers[s]?.frames.length ? s : (FALLBACK[s] && idx.layers[FALLBACK[s]]?.frames.length ? FALLBACK[s] : s); };
 let idxP: Promise<SatIdx | null> | null = null;
 /* Copies that don't build their own satellite frames (e.g. the Mac/tunnel one) borrow the hosted site's stored frames. */

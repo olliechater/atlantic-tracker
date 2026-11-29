@@ -396,9 +396,23 @@ export default function App() {
   const latest = status?.latestFixUtc ? Date.parse(status.latestFixUtc) / 1000 : null;
   const stepS = gran * HOUR, offS = tzOff(nowS);
   const cellOf = (t: number) => Math.floor((t + offS) / stepS);
+  /* Satellite pictures only exist up to the present. Going into the future swaps to the rain forecast (colour map), and coming back restores the satellite. */
+  const future = tEff > nowS + 60;
+  const savedView = useRef<{ sat: SatId; scalar: boolean; layer: string } | null>(null);
+  useEffect(() => {
+    if (future && satId !== 'off' && !savedView.current) {
+      savedView.current = { sat: satId, scalar: showScalar, layer: layerId };
+      setSatId('off'); setShowScalar(true); setLayerId('rain');
+    } else if (!future && savedView.current) {
+      const v = savedView.current; savedView.current = null;
+      setSatId(v.sat); setShowScalar(v.scalar); setLayerId(v.layer);
+    }
+  }, [future]);
   const [skipSplash, setSkipSplash] = useState(false);
   const pre = useSatPreload(satId, true);
-  const splash = window.innerWidth < 900 && satId !== 'off' && pre.total > 0 && !pre.finished && !skipSplash;
+  const firstLoad = useRef(true);
+  if (pre.finished && pre.total > 0) firstLoad.current = false;
+  const splash = window.innerWidth < 900 && satId !== 'off' && pre.total > 0 && !pre.finished && !skipSplash && firstLoad.current;
   const sat = useSatAny(satId, playing ? Math.floor(tEff / HOUR) * HOUR : tEff, Math.floor(Date.now() / 1000)); // while playing, one satellite frame per hour like the weather (10-min frames would never finish loading)
   // Pre-load upcoming satellite frames while playing (best effort; the previous frame stays up until the next is ready).
   useEffect(() => {
