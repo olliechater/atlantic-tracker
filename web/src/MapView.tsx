@@ -1,8 +1,8 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { feature } from 'topojson-client';
-import landTopo from 'world-atlas/land-50m.json';
+import landFill from './land-fill.json'; // Natural Earth 50m land, pre-split at the antimeridian and into 10-degree pieces (tools/make-land.mjs)
+import landLines from './land-lines.json';
 import type { GridSpec, GridValues } from './api';
 import { colorExpr, type LayerDef } from './colors';
 import { Particles, type Field } from './particles';
@@ -87,7 +87,6 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
     map.touchZoomRotate.disableRotation();
     mapRef.current = map;
     map.on('load', () => {
-      const land = feature(landTopo as any, (landTopo as any).objects.land) as any;
       const grat: any[] = [];
       for (let lon = -180; lon <= 180; lon += 10) grat.push(line([[lon, -80], [lon, 80]]));
       for (let lat = -80; lat <= 80; lat += 10) grat.push(line([[-180, lat], [180, lat]]));
@@ -95,9 +94,10 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       const blank = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
       map.addSource('overlay', { type: 'image', url: blank, coordinates: gridCorners({ latMin: 0, latMax: 50, lonMin: -84, lonMax: 0 } as GridSpec) });
       map.addLayer({ id: 'overlay', type: 'raster', source: 'overlay', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-opacity': 1 } });
-      map.addSource('land', { type: 'geojson', data: land });
+      map.addSource('land', { type: 'geojson', data: landFill as any });
+      map.addSource('land-edge', { type: 'geojson', data: landLines as any });
       map.addLayer({ id: 'land', type: 'fill', source: 'land', paint: { 'fill-color': '#26352c' } });
-      map.addLayer({ id: 'land-line', type: 'line', source: 'land', paint: { 'line-color': '#5a7a66', 'line-width': 0.8 } });
+      map.addLayer({ id: 'land-line', type: 'line', source: 'land-edge', paint: { 'line-color': '#5a7a66', 'line-width': 0.8 } });
       map.addSource('grat', { type: 'geojson', data: fc(grat) });
       map.addLayer({ id: 'grat', type: 'line', source: 'grat', paint: { 'line-color': '#ffffff', 'line-opacity': 0.07, 'line-width': 0.6 } });
       map.addSource('isobars', { type: 'geojson', data: EMPTY as any });
