@@ -4,29 +4,23 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pip install --break-system-packages eccodes numpy 2>&1 | tail -1
       - run: |
-          D=$(date -u -d '9 hours ago' +%Y%m%d); H=$(printf %02d $(( ( $(date -u -d '9 hours ago' +%-H) / 6 ) * 6 )))
-          echo "cycle $D $H"
-          pip install --break-system-packages eccodes numpy 2>&1 | tail -2
-          python3 -c "import eccodes;print('eccodes',eccodes.codes_get_api_version())"
-          A="https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl?dir=%2Fgfs.$D%2F$H%2Fatmos&file=gfs.t${H}z.pgrb2.0p25.f006&var_UGRD=on&var_VGRD=on&var_GUST=on&var_PRMSL=on&var_TMP=on&var_TCDC=on&var_PRATE=on&var_CAPE=on&lev_10_m_above_ground=on&lev_2_m_above_ground=on&lev_mean_sea_level=on&lev_surface=on&lev_entire_atmosphere=on&subregion=&toplat=66&leftlon=-100&rightlon=26&bottomlat=-10"
-          curl -sS -m 60 -o /tmp/a.grb "$A"; ls -l /tmp/a.grb; head -c 200 /tmp/a.grb | tr -d '\0' | head -3
-          W="https://nomads.ncep.noaa.gov/cgi-bin/filter_gfswave.pl?dir=%2Fgfs.$D%2F$H%2Fwave%2Fgridded&file=gfswave.t${H}z.global.0p25.f006.grib2&all_var=on&all_lev=on&subregion=&toplat=66&leftlon=-100&rightlon=26&bottomlat=-10"
-          curl -sS -m 60 -o /tmp/w.grb "$W"; ls -l /tmp/w.grb; head -c 200 /tmp/w.grb | tr -d '\0' | head -3
-          cat > /tmp/ls.py <<'P'
-          import sys
-          from eccodes import *
-          import numpy as np
-          for f in sys.argv[1:]:
-              print('FILE',f)
-              fh=open(f,'rb')
-              while True:
-                  h=codes_grib_new_from_file(fh)
-                  if h is None: break
-                  g=lambda k:(codes_get(h,k) if codes_is_defined(h,k) else None)
-                  la=codes_get_array(h,'latitudes'); lo=codes_get_array(h,'longitudes'); v=codes_get_values(h)
-                  print(g('shortName'),g('name'),g('typeOfLevel'),g('level'),g('stepRange'),g('stepType'),g('Ni'),g('Nj'),'lat',la.min(),la.max(),'lon',lo.min(),lo.max(),'v',float(np.nanmin(v)),float(np.nanmax(v)))
-                  codes_release(h)
+          cat > /tmp/p.ts <<'P'
+          import { DatabaseSync } from 'node:sqlite';
+          import { refreshNoaa, noaaMeta, getNoaaGrid, NOAA_GRID, NOAA_NLON } from '/home/runner/work/atlantic-tracker/atlantic-tracker/src/noaa.ts';
+          const db = new DatabaseSync(':memory:');
+          const t0 = Date.now();
+          const r = await refreshNoaa(db, { hours: 6 });
+          console.log('result', r.hours, r.run, r.problems, 'secs', (Date.now() - t0) / 1000);
+          const m = noaaMeta(db); console.log('hours', m.hours.length, m.hours[0], 'vars', m.vars.join(','));
+          const g = getNoaaGrid(db, m.vars, m.hours[3] + ':00Z');
+          const at = (a: any, la: number, lo: number) => a?.[((la - NOAA_GRID.latMin) / 2) * NOAA_NLON + (lo - NOAA_GRID.lonMin) / 2];
+          for (const [la, lo, nm] of [[25, -30, 'mid-Atlantic'], [40, -4, 'Spain'], [15, -61, 'Caribbean'], [60, -20, 'Iceland sea'], [0, 20, 'Africa']] as any) console.log(nm, la, lo, Object.fromEntries(Object.entries(g.data).map(([k, v]) => [k, at(v, la, lo)])));
+          console.log('nonnull counts', Object.fromEntries(Object.entries(g.data).map(([k, v]: any) => [k, v.filter((x: any) => x !== null).length])));
           P
-          sed -i 's/^          //' /tmp/ls.py
-          python3 /tmp/ls.py /tmp/a.grb /tmp/w.grb 2>&1 | head -60
+          sed -i 's/^          //' /tmp/p.ts
+          node --no-warnings --experimental-strip-types /tmp/p.ts

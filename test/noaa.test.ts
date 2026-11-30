@@ -1,58 +1,90 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { cycles, getNoaaGrid, NOAA_GRID, NOAA_NLAT, NOAA_NLON, noaaMeta, parseAscii, refreshNoaa, runs } from '../src/noaa.ts';
+import { atmUrl, convert, cycles, getNoaaGrid, NOAA_GRID, NOAA_NLON, NOAA_NPTS, noaaMeta, refreshNoaa, waveUrl, type Decoder } from '../src/noaa.ts';
 
-const LAT = Array.from({ length: 721 }, (_, i) => -90 + i * 0.25), LON = Array.from({ length: 1440 }, (_, i) => i * 0.25);
-const val: Record<string, (lat: number, lon: number, t: number) => number> = {
-  ugrd10m: () => 3, vgrd10m: () => 4, gustsfc: () => 10, prmslmsl: (_a, lo) => 100000 + lo * 100, tmp2m: (la) => 273.15 + la,
-  tcdcclm: () => 50, pratesfc: (_a, _b, t) => t * 0.0001, capesfc: () => 200, tmpsfc: () => 290.15,
-  htsgwsfc: (la) => (la > 60 ? NaN : 2.5), perpwsfc: () => 8, dirpwsfc: () => 270, swell_1: () => 1.5, swper_1: () => 11, swdir_1: () => 300,
+const fakeGrib = new Uint8Array(200).fill(1); fakeGrib.set([0x47, 0x52, 0x49, 0x42]);
+const lat = (k: number) => NOAA_GRID.latMin + Math.floor(k / NOAA_NLON) * 2, lon = (k: number) => NOAA_GRID.lonMin + (k % NOAA_NLON) * 2;
+const col = (fn: (k: number) => number | null) => Array.from({ length: NOAA_NPTS }, (_, k) => fn(k));
+// a decoder that "reads" the fake files and returns SI-unit fields like tools/grib2grid.py does
+const decode: Decoder = async (jobs) => {
+  const out: Record<string, Record<string, (number | null)[]>> = {};
+  for (const j of jobs) {
+    const s = (out[j.fh] ??= {});
+    if (j.kind === 'atm') Object.assign(s, { u10: col(() => 3), v10: col(() => 4), gust: col(() => 10), prmsl: col((k) => 100000 + lon(k) * 100), t2: col((k) => 273.15 + lat(k)), tcc: col(() => 50), prate: col(() => j.fh * 0.0001), cape: col(() => 200), tsfc: col(() => 290.15) });
+    else Object.assign(s, { hs: col((k) => (lat(k) > 60 ? null : 2.5)), tp: col(() => 8), dp: col(() => 270), sh: col(() => 1.5), sp: col(() => 11), sd: col(() => 300) });
+  }
+  return out;
 };
-const fake = async (url: string) => {
-  const q = url.split('.ascii?')[1];
-  if (!url.includes('gfs_0p25_1hr') && !url.includes('gfswave')) return { status: 404, text: async () => '' };
-  if (q === 'lat') return { status: 200, text: async () => `lat, [721]\n${LAT.join(', ')}\n` };
-  if (q === 'lon') return { status: 200, text: async () => `lon, [1440]\n${LON.join(', ')}\n` };
-  const m = /^(\w+)\[0:(\d+)\]\[(\d+):(\d+):(\d+)\]\[(\d+):(\d+):(\d+)\]$/.exec(q)!;
-  const [, name, tmax, la0, sla, la1, lo0, slo, lo1] = m;
-  const f = val[name]; if (!f) return { status: 404, text: async () => '' };
-  const las: number[] = [], los: number[] = [];
-  for (let i = +la0; i <= +la1; i += +sla) las.push(i); for (let i = +lo0; i <= +lo1; i += +slo) los.push(i);
-  let out = `${name}, [${+tmax + 1}][${las.length}][${los.length}]\n`;
-  for (let t = 0; t <= +tmax; t++) las.forEach((la, li) => { out += `[${t}][${li}], ${los.map((lo) => { const v = f(LAT[la], LON[lo], t); return Number.isNaN(v) ? '9.999E20' : v; }).join(', ')}\n`; });
-  return { status: 200, text: async () => out + '\ntime, [121]\n1, 2\n' };
-};
+const NOW = Date.parse('2026-11-30T13:00:00Z');
 
-test('parses OPeNDAP ascii arrays and axes', () => {
-  const r = parseAscii('v, [2][2][3]\n[0][0], 1, 2, 3\n[0][1], 4, 9.999E20, 6\n[1][0], 7, 8, 9\n[1][1], 1, 1, 1\n\nlat, [3]\n-1, 0, 1\n');
-  assert.equal(r.arrays.v.rows.get('0,1')![0], 4); assert.ok(Number.isNaN(r.arrays.v.rows.get('0,1')![1])); assert.deepEqual(r.axes.lat, [-1, 0, 1]);
-});
-test('index runs split where the grid wraps past 360', () => {
-  assert.deepEqual(runs([1040, 1048, 1432, 0, 8, 104], 8), [[1040, 1048], [1432, 1432], [0, 8], [104, 104]]);
-});
 test('latest cycle is a 6-hourly run at least ~4 h old', () => {
-  assert.equal(cycles(Date.parse('2026-11-30T13:00:00Z'), 2).map((d) => d.toISOString()).join(), '2026-11-30T06:00:00.000Z,2026-11-30T00:00:00.000Z');
+  assert.equal(cycles(NOW, 2).map((d) => d.toISOString()).join(), '2026-11-30T06:00:00.000Z,2026-11-30T00:00:00.000Z');
 });
-test('builds the 2-degree grid with converted units and sea-only sst', async () => {
+test('request urls cover the grid region and the right files', () => {
+  const c = cycles(NOW, 1)[0];
+  assert.ok(atmUrl(c, 7).includes('gfs.t06z.pgrb2.0p25.f007') && atmUrl(c, 7).includes('toplat=66') && atmUrl(c, 7).includes('leftlon=-100'));
+  assert.ok(waveUrl(c, 7).includes('gfswave.t06z.global.0p25.f007.grib2') && waveUrl(c, 7).includes('var_SWELL=on'));
+});
+test('converts SI model fields to knots / hPa / degC / mm and keeps sea temperature to sea points', () => {
+  const o = convert({ u10: [3, null], v10: [4, null], gust: [10, 10], prmsl: [101300, 101300], t2: [293.15, 273.15], tcc: [49.6, 0], prate: [0.0002, -0.0001], cape: [200, 0], tsfc: [290.15, 280], hs: [2.5, null], sh: [1.5, 1.5] });
+  assert.equal(o.wind_speed_kn[0], 9.7); assert.equal(o.wind_dir_deg[0], 217); assert.equal(o.wind_speed_kn[1], null);
+  assert.equal(o.wind_gust_kn[0], 19.4); assert.equal(o.pressure_hpa[0], 1013); assert.equal(o.air_temp_c[0], 20); assert.equal(o.cloud_pct[0], 50);
+  assert.equal(o.precip_mm[0], 0.72); assert.equal(o.precip_mm[1], 0); assert.equal(o.swell_height_m[1], 1.5);
+  assert.equal(o.sst_c[0], 17); assert.equal(o.sst_c[1], null);
+  assert.ok(!('current_speed_kn' in o));
+});
+test('stores a whole cycle, then does nothing until a newer one exists', async () => {
   const db = new DatabaseSync(':memory:');
-  const r = await refreshNoaa(db, fake as any, { nowMs: Date.parse('2026-11-30T13:00:00Z'), pauseMs: 0 });
-  assert.equal(r.problems.length, 0, r.problems.join(';')); assert.equal(r.hours, 121);
-  const meta = noaaMeta(db); assert.equal(meta.hours.length, 121); assert.equal(meta.hours[0], '2026-11-30T06:00');
+  const asked: string[] = [];
+  const download = async (u: string) => { asked.push(u); return fakeGrib; };
+  const r = await refreshNoaa(db, { nowMs: NOW, pauseMs: 0, download, decode, hours: 30 });
+  assert.equal(r.problems.length, 0, r.problems.join(';')); assert.equal(r.hours, 31);
+  const meta = noaaMeta(db); assert.equal(meta.hours.length, 31); assert.equal(meta.hours[0], '2026-11-30T06:00'); assert.equal(meta.latestRunUtc, '2026-11-30T06:00:00.000Z');
   assert.ok(!meta.vars.includes('current_speed_kn') && meta.vars.includes('wave_height_m') && meta.vars.includes('sst_c'));
-  const g = getNoaaGrid(db, ['wind_speed_kn', 'wind_dir_deg', 'air_temp_c', 'pressure_hpa', 'precip_mm', 'sst_c', 'wave_height_m'], '2026-11-30T08:00:00Z');
-  const at = (a: (number | null)[] | null, lat: number, lon: number) => a![((lat - NOAA_GRID.latMin) / 2) * NOAA_NLON + (lon - NOAA_GRID.lonMin) / 2];
-  assert.equal(g.data.wind_speed_kn!.length, NOAA_NLAT * NOAA_NLON);
-  assert.equal(at(g.data.wind_speed_kn, 20, -40), 9.7); assert.equal(at(g.data.wind_dir_deg, 20, -40), 217);
-  assert.equal(at(g.data.air_temp_c, 30, -50), 30); assert.equal(at(g.data.air_temp_c, -10, 26), -10);
-  assert.equal(at(g.data.pressure_hpa, 0, -2), 1358); assert.equal(at(g.data.pressure_hpa, 0, 0), 1000); assert.equal(at(g.data.pressure_hpa, 0, 20), 1020); assert.equal(at(g.data.pressure_hpa, 0, -100), 1260);
-  assert.equal(at(g.data.precip_mm, 10, -30), 0.72); // t=2 -> 2*0.0001*3600
-  assert.equal(at(g.data.wave_height_m, 20, -40), 2.5); assert.equal(at(g.data.wave_height_m, 62, -40), null);
-  assert.equal(at(g.data.sst_c, 20, -40), 17); assert.equal(at(g.data.sst_c, 62, -40), null);
+  const g = getNoaaGrid(db, ['wind_speed_kn', 'precip_mm', 'pressure_hpa', 'sst_c', 'wave_height_m'], '2026-11-30T08:00:00Z');
+  const at = (a: (number | null)[] | null, la: number, lo: number) => a![((la - NOAA_GRID.latMin) / 2) * NOAA_NLON + (lo - NOAA_GRID.lonMin) / 2];
+  assert.equal(at(g.data.wind_speed_kn, 20, -40), 9.7); assert.equal(at(g.data.precip_mm, 20, -40), 0.72); assert.equal(at(g.data.pressure_hpa, 0, 0), 1000);
+  assert.equal(at(g.data.wave_height_m, 62, -40), null); assert.equal(at(g.data.sst_c, 20, -40), 17);
+  const n = asked.length;
+  const again = await refreshNoaa(db, { nowMs: NOW + 3600_000, pauseMs: 0, download, decode, hours: 30 });
+  assert.ok(again.upToDate && asked.length === n, 'same cycle is not downloaded again');
+  const next = await refreshNoaa(db, { nowMs: NOW + 6 * 3600_000, pauseMs: 0, download, decode, hours: 30 });
+  assert.equal(next.hours, 31); assert.equal(noaaMeta(db).latestRunUtc, '2026-11-30T12:00:00.000Z'); assert.ok(noaaMeta(db).hours.length > 31);
 });
-test('falls back to the previous cycle when the newest is not published yet', async () => {
+test('falls back to the previous cycle when the newest is not published yet; waves optional', async () => {
   const db = new DatabaseSync(':memory:');
-  const only = async (u: string) => (u.includes('gfs20261130/gfs_0p25_1hr_06z') ? { status: 404, text: async () => '' } : (fake as any)(u));
-  const r = await refreshNoaa(db, only as any, { nowMs: Date.parse('2026-11-30T13:00:00Z'), pauseMs: 0 });
-  assert.equal(r.hours, 121); assert.equal(noaaMeta(db).hours[0], '2026-11-30T00:00'); assert.ok(r.problems.some((p) => p.includes('06z')));
+  const download = async (u: string) => (u.includes('gfs.20261130%2F06') || u.includes('gfswave') ? null : fakeGrib);
+  const r = await refreshNoaa(db, { nowMs: NOW, pauseMs: 0, download, decode, hours: 3 });
+  assert.equal(r.hours, 4); assert.equal(noaaMeta(db).hours[0], '2026-11-30T00:00');
+  assert.ok(r.problems.some((p) => p.includes('not published')) && r.problems.some((p) => p.includes('waves')));
+  assert.ok(!noaaMeta(db).vars.includes('wave_height_m'));
+});
+test('a decoder failure is reported and stored nothing', async () => {
+  const db = new DatabaseSync(':memory:');
+  const r = await refreshNoaa(db, { nowMs: NOW, pauseMs: 0, download: async () => fakeGrib, decode: async () => { throw new Error('python decode failed: no eccodes'); }, hours: 2 });
+  assert.equal(r.hours, 0); assert.ok(r.problems[0].includes('no eccodes')); assert.equal(noaaMeta(db).hours.length, 0);
+});
+const py = spawnSync('python3', ['-c', 'import eccodes, numpy']);
+test('tools/grib2grid.py resamples a real GRIB2 file onto the 2-degree grid', { skip: py.status !== 0 && 'python eccodes/numpy not installed' }, () => {
+  const make = `
+import numpy as np
+from eccodes import *
+h=codes_grib_new_from_samples('regular_ll_sfc_grib2')
+codes_set(h,'Ni',505); codes_set(h,'Nj',305)
+codes_set(h,'latitudeOfFirstGridPointInDegrees',66.0); codes_set(h,'latitudeOfLastGridPointInDegrees',-10.0)
+codes_set(h,'longitudeOfFirstGridPointInDegrees',260.0); codes_set(h,'longitudeOfLastGridPointInDegrees',26.0)
+codes_set(h,'iDirectionIncrementInDegrees',0.25); codes_set(h,'jDirectionIncrementInDegrees',0.25); codes_set(h,'jScansPositively',0)
+codes_set(h,'shortName','2t'); codes_set(h,'typeOfLevel','heightAboveGround'); codes_set(h,'level',2)
+la=66-0.25*np.arange(305); LA,_=np.meshgrid(la,np.arange(505),indexing='ij')
+codes_set(h,'bitmapPresent',0); codes_set_values(h,(273.15+LA).flatten())
+codes_write(h,open('/tmp/_t2.grb','wb'))`;
+  assert.equal(spawnSync('python3', ['-c', make]).status, 0);
+  const out = '/tmp/_t2.json';
+  const r = spawnSync('python3', ['tools/grib2grid.py', out, String(NOAA_GRID.latMin), String(NOAA_GRID.latMax), String(NOAA_GRID.lonMin), String(NOAA_GRID.lonMax), String(NOAA_GRID.step), 'atm:/tmp/_t2.grb:3'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const t2 = JSON.parse(readFileSync(out, 'utf8'))['3'].t2 as number[];
+  assert.equal(t2.length, NOAA_NPTS); assert.equal(t2[0], 263.15); assert.equal(t2[NOAA_NPTS - 1], 339.15);
 });
