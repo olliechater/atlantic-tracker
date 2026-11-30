@@ -200,12 +200,12 @@ export function useFineRain(meta: GridMeta | null, hour: string, enabled: boolea
     const c = cache.current; if (c.has(h)) return c.get(h)!;
     try {
       const r = await api.rainFine(h);
-      const v = new Float32Array(fine!.nlat * fine!.nlon); // run-length coded: a negative number -n is n zeros
+      const v = new Float32Array(fine!.nlat * fine!.nlon); // `fine` must be a dependency below: the first render has no meta yet // run-length coded: a negative number -n is n zeros
       let k = 0; for (const x of r.v as number[]) { if (x == null || x < 0) k += x == null ? 1 : -x; else v[k++] = x * r.unit; }
       c.set(h, v); if (c.size > 30) c.delete(c.keys().next().value!);
       return v;
     } catch { c.set(h, null); return null; }
-  }, []);
+  }, [fine]);
   useEffect(() => {
     if (!enabled || !fine || !fine.hours.includes(hour)) { setCur(null); return; }
     let cancelled = false;
