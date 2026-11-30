@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { journeyFilled } from './journey.ts';
 import { fetchHazards, type Hazards } from './hazards.ts';
 import { gridMeta, getGrid, lastGridRun, gridProgress } from './grid.ts';
-import { getNoaaGrid, initNoaaTables, noaaMeta } from './noaa.ts';
+import { getNoaaFine, getNoaaGrid, initNoaaTables, noaaMeta } from './noaa.ts';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -81,6 +81,12 @@ export function createApp(opts: { dbPath: string; webDir: string; boat: string; 
       const noaa = url.searchParams.get('src') === 'noaa'; // second weather source (NOAA GFS)
       const gm = () => (noaa ? noaaMeta(db) : gridMeta(db));
       const gg = (vars: string[], t: string) => (noaa ? getNoaaGrid(db, vars, t) : getGrid(db, vars, t));
+      if (p === '/api/noaa/rain') { // finer (0.5 degree) rain grid of one hour
+        const t = url.searchParams.get('t');
+        if (!t || Number.isNaN(Date.parse(t))) return json(req, res, { error: 'need t' }, 400);
+        const f = getNoaaFine(db, t);
+        return f.v ? json(req, res, f) : json(req, res, { error: 'no fine rain for that hour' }, 404);
+      }
       if (p === '/api/grid/meta') return json(req, res, gm());
       if (p === '/api/grid/range') {
         const from = url.searchParams.get('from');

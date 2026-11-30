@@ -9,6 +9,9 @@ import json
 import sys
 
 import numpy as np
+
+FINE_STEP = 0.5      # degrees: finer lattice for rain only (block average of the model's 0.25-degree points)
+FINE_UNIT = 0.05     # mm/h per integer step of the stored 'prate_fine' values
 from eccodes import codes_get, codes_get_array, codes_get_values, codes_grib_new_from_file, codes_is_defined, codes_release
 
 # (shortName, typeOfLevel, level or None, stepType or None) -> field
@@ -66,6 +69,15 @@ def main():
                 fj = (lons - lon_min) / step
                 i, j = np.rint(fi).astype(int), np.rint(fj).astype(int)
                 keep = (np.abs(fi - i) < 0.01) & (np.abs(fj - j) < 0.02) & (i >= 0) & (i < nlat) & (j >= 0) & (j < nlon)
+                if name == 'prate':  # finer rain lattice: average the 0.25-degree points that fall in each 0.5-degree cell
+                    fnl, fnn = int(round((lat_max - lat_min) / FINE_STEP)) + 1, int(round((lon_max - lon_min) / FINE_STEP)) + 1
+                    fi2, fj2 = np.rint((lats - lat_min) / FINE_STEP).astype(int), np.rint((lons - lon_min) / FINE_STEP).astype(int)
+                    ok = (fi2 >= 0) & (fi2 < fnl) & (fj2 >= 0) & (fj2 < fnn) & (np.abs(vals) < 1e19)
+                    idx = fi2[ok] * fnn + fj2[ok]
+                    tot, cnt = np.zeros(fnl * fnn), np.zeros(fnl * fnn)
+                    np.add.at(tot, idx, np.maximum(vals[ok], 0)); np.add.at(cnt, idx, 1)
+                    mean = np.where(cnt > 0, tot / np.maximum(cnt, 1), np.nan)
+                    slot['prate_fine'] = [None if np.isnan(x) else int(round(float(x) * 3600 / FINE_UNIT)) for x in mean]
                 grid = np.full(nlat * nlon, np.nan)
                 v = vals[keep]
                 v[(np.abs(v) > 1e19) | ((v >= 9998) & (kind == 'wave'))] = np.nan  # GFS-Wave marks land/ice as 9999 (pressure in Pa is legitimately >9998)

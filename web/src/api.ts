@@ -12,7 +12,9 @@ export interface Status {
   lastGridRun: { ran_utc: string; status: string } | null; routeWeatherRows: number; endDate?: string | null; serverTimeUtc: string; gridRefresh?: { running: boolean; done: number; total: number };
 }
 export interface GridSpec { latMin: number; latMax: number; lonMin: number; lonMax: number; step: number; nlat: number; nlon: number }
-export interface GridMeta { grid: GridSpec; hours: string[]; vars: string[]; latestRunUtc: string | null }
+export interface FineSpec extends GridSpec { unit: number; hours: string[] }
+export interface GridMeta { grid: GridSpec; hours: string[]; vars: string[]; latestRunUtc: string | null; fine?: FineSpec }
+export interface FineRain { hour: string; runUtc: string | null; unit: number; v: (number | null)[] }
 export interface Hazards { fetchedUtc: string | null; sources: { nga: 'ok' | 'unavailable'; nhc: 'ok' | 'unavailable' }; storms: { name: string; classification: string; lat: number | null; lon: number | null; wind_kn: number | null; updated: string | null }[]; warnings: { id: string; area: string; issued: string | null; text: string; nearRoute: boolean }[]; warningsTotal: number }
 export type GridValues = (number | null)[];
 
@@ -43,6 +45,7 @@ export const api = STATIC ? {
     return { hours: hours.filter((x): x is GridHour => !!x).map((g) => pick(g, vars)) };
   },
   grid: async (vars: string[], hour: string) => pick(await j<GridHour>(hourFile(hour), 'default'), vars),
+  rainFine: (hour: string) => j<FineRain>(`data/noaa/rain/${hour.replace(/:/g, '-')}.json`, 'default'),
 } : {
   status: () => j<Status>('api/status'),
   tracks: () => j<{ boats: Track[] }>('api/tracks'),
@@ -53,4 +56,5 @@ export const api = STATIC ? {
     j<{ hours: GridHour[] }>(`api/grid/range?vars=${vars.join(',')}&from=${encodeURIComponent(fromHour + ':00Z')}&n=${n}${srcQ()}`),
   grid: (vars: string[], hour: string) =>
     j<GridHour>(`api/grid?vars=${vars.join(',')}&t=${encodeURIComponent(hour + ':00Z')}${srcQ()}`),
+  rainFine: (hour: string) => j<FineRain>(`api/noaa/rain?t=${encodeURIComponent(hour + ':00Z')}`, 'default'),
 };

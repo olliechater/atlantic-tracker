@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { atmUrl, convert, cycles, getNoaaGrid, NOAA_GRID, NOAA_NLON, NOAA_NPTS, noaaMeta, refreshNoaa, waveUrl, type Decoder } from '../src/noaa.ts';
+import { atmUrl, convert, cycles, FINE_NPTS, getNoaaFine, getNoaaGrid, NOAA_GRID, NOAA_NLON, NOAA_NPTS, noaaMeta, refreshNoaa, waveUrl, type Decoder } from '../src/noaa.ts';
 
 const fakeGrib = new Uint8Array(200).fill(1); fakeGrib.set([0x47, 0x52, 0x49, 0x42]);
 const lat = (k: number) => NOAA_GRID.latMin + Math.floor(k / NOAA_NLON) * 2, lon = (k: number) => NOAA_GRID.lonMin + (k % NOAA_NLON) * 2;
@@ -13,7 +13,7 @@ const decode: Decoder = async (jobs) => {
   const out: Record<string, Record<string, (number | null)[]>> = {};
   for (const j of jobs) {
     const s = (out[j.fh] ??= {});
-    if (j.kind === 'atm') Object.assign(s, { u10: col(() => 3), v10: col(() => 4), gust: col(() => 10), prmsl: col((k) => 100000 + lon(k) * 100), t2: col((k) => 273.15 + lat(k)), tcc: col(() => 50), prate: col(() => j.fh * 0.0001), cape: col(() => 200), tsfc: col(() => 290.15) });
+    if (j.kind === 'atm') Object.assign(s, { u10: col(() => 3), v10: col(() => 4), gust: col(() => 10), prmsl: col((k) => 100000 + lon(k) * 100), t2: col((k) => 273.15 + lat(k)), tcc: col(() => 50), prate_fine: Array.from({ length: FINE_NPTS }, (_, k) => (k % 7 === 0 ? 3 : 0)), prate: col(() => j.fh * 0.0001), cape: col(() => 200), tsfc: col(() => 290.15) });
     else Object.assign(s, { hs: col((k) => (lat(k) > 60 ? null : 2.5)), tp: col(() => 8), dp: col(() => 270), sh: col(() => 1.5), sp: col(() => 11), sd: col(() => 300) });
   }
   return out;
@@ -88,6 +88,26 @@ codes_write(h,open('/tmp/_t2.grb','wb'))`;
   const t2 = JSON.parse(readFileSync(out, 'utf8'))['3'].t2 as number[];
   assert.equal(t2.length, NOAA_NPTS); assert.equal(t2[0], 237.15); assert.equal(t2[NOAA_NPTS - 1], 349.15);
 });
+test('tools/grib2grid.py also produces the 0.5-degree rain lattice (block average, integers of 0.05 mm/h)', { skip: py.status !== 0 && 'python eccodes/numpy not installed' }, () => {
+  const make = `
+import numpy as np
+from eccodes import *
+h=codes_grib_new_from_samples('regular_ll_sfc_grib2')
+codes_set(h,'Ni',761); codes_set(h,'Nj',449)
+codes_set(h,'latitudeOfFirstGridPointInDegrees',76.0); codes_set(h,'latitudeOfLastGridPointInDegrees',-36.0)
+codes_set(h,'longitudeOfFirstGridPointInDegrees',230.0); codes_set(h,'longitudeOfLastGridPointInDegrees',60.0)
+codes_set(h,'iDirectionIncrementInDegrees',0.25); codes_set(h,'jDirectionIncrementInDegrees',0.25); codes_set(h,'jScansPositively',0)
+codes_set(h,'shortName','prate'); codes_set(h,'typeOfLevel','surface')
+codes_set(h,'bitmapPresent',0); codes_set_values(h,np.full(761*449,0.0001))
+codes_write(h,open('/tmp/_pr.grb','wb'))`;
+  assert.equal(spawnSync('python3', ['-c', make]).status, 0);
+  const out = '/tmp/_pr.json';
+  const r = spawnSync('python3', ['tools/grib2grid.py', out, String(NOAA_GRID.latMin), String(NOAA_GRID.latMax), String(NOAA_GRID.lonMin), String(NOAA_GRID.lonMax), String(NOAA_GRID.step), 'atm:/tmp/_pr.grb:0'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const f = JSON.parse(readFileSync(out, 'utf8'))['0'];
+  assert.equal(f.prate_fine.length, FINE_NPTS); assert.equal(f.prate_fine[1000], 7); // 0.0001 kg/m2/s = 0.36 mm/h = 7 x 0.05
+  assert.equal(f.prate.length, NOAA_NPTS);
+});
 test('back-fills missing past hours hourly from f000-f005 of the cycle that started them, newest first, within a budget', async () => {
   const db = new DatabaseSync(':memory:');
   const asked: string[] = [];
@@ -108,4 +128,14 @@ test('a cycle that NOMADS no longer keeps is skipped, not fatal', async () => {
   const download = async (u: string) => (u.includes('gfs.20261129') ? null : fakeGrib);
   const r = await refreshNoaa(db, { nowMs: NOW, pauseMs: 0, download, decode, hours: 2, fromMs: Date.parse('2026-11-29T00:00:00Z'), maxBackfillHours: 100 });
   assert.ok(r.problems.some((p) => p.includes('no longer on NOMADS')) && r.backfilled === 6);
+});
+
+test('stores the finer 0.5-degree rain grid per hour and describes it in the meta', async () => {
+  const db = new DatabaseSync(':memory:');
+  await refreshNoaa(db, { nowMs: NOW, pauseMs: 0, download: async () => fakeGrib, decode, hours: 2 });
+  const f = getNoaaFine(db, '2026-11-30T07:00:00Z');
+  assert.equal(f.v!.length, FINE_NPTS); assert.equal(f.v![0], 3); assert.equal(f.unit, 0.05);
+  const m = noaaMeta(db); assert.equal(m.fine.step, 0.5); assert.equal(m.fine.nlat * m.fine.nlon, FINE_NPTS); assert.equal(m.fine.hours.length, 3);
+  assert.ok(!m.vars.includes('precip_fine'));
+  assert.equal(getNoaaFine(db, '2026-12-25T00:00:00Z').v, null);
 });

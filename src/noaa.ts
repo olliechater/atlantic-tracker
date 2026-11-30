@@ -12,6 +12,11 @@ export const NOAA_GRID = { latMin: -36, latMax: 76, lonMin: -130, lonMax: 60, st
 export const NOAA_NLAT = Math.round((NOAA_GRID.latMax - NOAA_GRID.latMin) / NOAA_GRID.step) + 1;
 export const NOAA_NLON = Math.round((NOAA_GRID.lonMax - NOAA_GRID.lonMin) / NOAA_GRID.step) + 1;
 export const NOAA_NPTS = NOAA_NLAT * NOAA_NLON;
+/** Finer rain lattice (0.5 degrees, same region), stored as integers of FINE_UNIT mm/h under the var 'precip_fine'. */
+export const FINE = { step: 0.5, unit: 0.05 };
+export const FINE_NLAT = Math.round((NOAA_GRID.latMax - NOAA_GRID.latMin) / FINE.step) + 1;
+export const FINE_NLON = Math.round((NOAA_GRID.lonMax - NOAA_GRID.lonMin) / FINE.step) + 1;
+export const FINE_NPTS = FINE_NLAT * FINE_NLON;
 const KN = 1.943844; // m/s -> knots
 const HOURS = 120;   // forecast hours per run (hourly)
 
@@ -92,6 +97,7 @@ export function convert(f: Record<string, (number | null)[]>) {
   put('swell_height_m', map(f.sh, (v) => rnd(v, 2)));
   put('swell_dir_deg', map(f.sd, (v) => rnd(v, 0)));
   put('swell_period_s', map(f.sp, (v) => rnd(v, 1)));
+  if (f.prate_fine) o.precip_fine = f.prate_fine; // already integers of FINE.unit mm/h on the 0.5-degree lattice
   if (f.tsfc && f.hs) o.sst_c = f.tsfc.map((t, k) => (t === null || f.hs[k] === null ? null : rnd(t - 273.15, 1))); // sea only: where the wave model has water
   return o;
 }
@@ -158,7 +164,8 @@ export async function refreshNoaa(db: DatabaseSync, opts: { nowMs?: number; paus
   const x: LoadCtx = { dl: opts.download ?? defaultDownload, decode: opts.decode ?? pythonDecode, pauseMs: opts.pauseMs ?? 400, tmpDir: opts.tmpDir, problems: [] };
   const problems = x.problems, last = opts.hours ?? HOURS;
   const log = db.prepare(`INSERT INTO grid_noaa_log (ran_utc, status, detail) VALUES (?,?,?)`);
-  db.prepare(`DELETE FROM grid_noaa WHERE json_array_length(data) != ?`).run(NOAA_NPTS); // stored under an older (smaller) grid: drop, it can't be mixed
+  db.prepare(`DELETE FROM grid_noaa WHERE var != 'precip_fine' AND json_array_length(data) != ?`).run(NOAA_NPTS);
+  db.prepare(`DELETE FROM grid_noaa WHERE var = 'precip_fine' AND json_array_length(data) != ?`).run(FINE_NPTS); // stored under an older (smaller) grid: drop, it can't be mixed
   const have = (db.prepare(`SELECT MAX(run_utc) r FROM grid_noaa`).get() as any)?.r as string | null;
   let hours = 0, run: string | null = have, upToDate = false, fatal = false;
 
@@ -179,7 +186,7 @@ export async function refreshNoaa(db: DatabaseSync, opts: { nowMs?: number; paus
   let backfilled = 0;
   if (!fatal && opts.fromMs) {
     const HOUR = 3600_000, SIX = 6 * HOUR;
-    const stored = new Set((db.prepare(`SELECT DISTINCT hour_utc h FROM grid_noaa WHERE var='wind_speed_kn'`).all() as any[]).map((r) => r.h as string));
+    const stored = new Set((db.prepare(`SELECT DISTINCT hour_utc h FROM grid_noaa WHERE var='precip_fine'`).all() as any[]).map((r) => r.h as string));
     const byCycle = new Map<number, number[]>();
     for (let t = Math.floor(opts.fromMs / HOUR) * HOUR; t <= nowMs; t += HOUR) {
       if (stored.has(new Date(t).toISOString().slice(0, 13) + ':00')) continue;
@@ -209,9 +216,18 @@ export async function refreshNoaa(db: DatabaseSync, opts: { nowMs?: number; paus
 export function noaaMeta(db: DatabaseSync) {
   initNoaaTables(db);
   const hours = (db.prepare(`SELECT DISTINCT hour_utc h FROM grid_noaa ORDER BY h`).all() as any[]).map((r) => r.h);
-  const vars = (db.prepare(`SELECT DISTINCT var v FROM grid_noaa`).all() as any[]).map((r) => r.v);
+  const vars = (db.prepare(`SELECT DISTINCT var v FROM grid_noaa`).all() as any[]).map((r) => r.v).filter((v: string) => NOAA_VARS.includes(v));
   const run = db.prepare(`SELECT MAX(run_utc) r FROM grid_noaa`).get() as any;
-  return { grid: { ...NOAA_GRID, nlat: NOAA_NLAT, nlon: NOAA_NLON }, hours, vars, latestRunUtc: run?.r ?? null };
+  const fineHours = (db.prepare(`SELECT DISTINCT hour_utc h FROM grid_noaa WHERE var='precip_fine' ORDER BY h`).all() as any[]).map((r) => r.h);
+  return { grid: { ...NOAA_GRID, nlat: NOAA_NLAT, nlon: NOAA_NLON }, hours, vars, latestRunUtc: run?.r ?? null, fine: { latMin: NOAA_GRID.latMin, latMax: NOAA_GRID.latMax, lonMin: NOAA_GRID.lonMin, lonMax: NOAA_GRID.lonMax, step: FINE.step, nlat: FINE_NLAT, nlon: FINE_NLON, unit: FINE.unit, hours: fineHours } };
+}
+
+/** The finer (0.5 degree) rain grid of one hour: integers of FINE.unit mm/h, null when that hour has none. */
+export function getNoaaFine(db: DatabaseSync, hourIso: string) {
+  initNoaaTables(db);
+  const hour = new Date(hourIso).toISOString().slice(0, 13) + ':00';
+  const r = db.prepare(`SELECT data, run_utc FROM grid_noaa WHERE var='precip_fine' AND hour_utc=?`).get(hour) as any;
+  return { hour, runUtc: (r?.run_utc ?? null) as string | null, unit: FINE.unit, v: r ? (JSON.parse(r.data) as (number | null)[]) : null };
 }
 
 export function getNoaaGrid(db: DatabaseSync, vars: string[], hourIso: string) {

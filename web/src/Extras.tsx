@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { api, type Hazards } from './api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, type GridMeta, type GridSpec, type Hazards } from './api';
 
 /* ---------- NASA GIBS satellite layers (observations, not model output) ---------- */
 export type SatId = 'off' | 'goesir' | 'goes' | 'imerg' | 'sst';
@@ -183,4 +183,41 @@ export function useSatPreload(id: SatId, enabled: boolean) {
     return () => { on = false; };
   }, [id, enabled]);
   return st;
+}
+
+
+/**
+ * Finer (0.5 degree) NOAA rain map for one hour, or null (then the 2 degree grid is used).
+ * Keeps the previous hour on screen while the next one loads and warms the hours ahead while playing.
+ */
+export function useFineRain(meta: GridMeta | null, hour: string, enabled: boolean, ahead: number, dir: 1 | -1) {
+  const cache = useRef(new Map<string, number[] | null>());
+  const [cur, setCur] = useState<{ hour: string; values: number[] } | null>(null);
+  const fine = meta?.fine ?? null;
+  const key = fine ? fine.hours.length + ':' + fine.hours[fine.hours.length - 1] : '';
+  useEffect(() => { cache.current = new Map(); }, [key]);
+  const load = useCallback(async (h: string) => {
+    const c = cache.current; if (c.has(h)) return c.get(h)!;
+    try {
+      const r = await api.rainFine(h);
+      const v = r.v.map((x) => (x == null ? 0 : x * r.unit));
+      c.set(h, v); if (c.size > 60) c.delete(c.keys().next().value!);
+      return v;
+    } catch { c.set(h, null); return null; }
+  }, []);
+  useEffect(() => {
+    if (!enabled || !fine || !fine.hours.includes(hour)) { setCur(null); return; }
+    let cancelled = false;
+    (async () => {
+      const v = await load(hour);
+      if (cancelled) return;
+      if (v) setCur({ hour, values: v });
+      for (let i = 1; i <= ahead && !cancelled; i++) {
+        const h = new Date(Date.parse(hour + ':00Z') + i * dir * 3600_000).toISOString().slice(0, 13) + ':00';
+        if (fine.hours.includes(h)) await load(h);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [enabled, hour, key, ahead, dir, load]); // eslint-disable-line
+  return enabled && fine && cur ? { grid: fine as GridSpec, values: cur.values } : null;
 }
