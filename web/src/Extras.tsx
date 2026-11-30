@@ -190,19 +190,24 @@ export function useSatPreload(id: SatId, enabled: boolean) {
  * Finer (0.5 degree) NOAA rain map for one hour, or null (then the 2 degree grid is used).
  * Keeps the previous hour on screen while the next one loads and warms the hours ahead while playing.
  */
-export function useFineRain(meta: GridMeta | null, hour: string, enabled: boolean, ahead: number, dir: 1 | -1) {
-  const cache = useRef(new Map<string, Float32Array | null>());
+export function useFineRain(meta: GridMeta | null, hour: string, enabled: boolean, _ahead = 0, _dir: 1 | -1 = 1) {
+  const cache = useRef(new Map<string, Uint16Array | null>()); // raw integers (0.05 mm/h each): 0.7 MB an hour
   const [cur, setCur] = useState<{ hour: string; values: Float32Array } | null>(null);
   const fine = meta?.fine ?? null;
   const key = fine ? fine.hours.length + ':' + fine.hours[fine.hours.length - 1] : '';
   useEffect(() => { cache.current = new Map(); }, [key]);
-  const load = useCallback(async (h: string): Promise<Float32Array | null> => {
+  const load = useCallback(async (h: string): Promise<Uint16Array | null> => {
     const c = cache.current; if (c.has(h)) return c.get(h)!;
     try {
       const r = await api.rainFine(h);
-      const v = new Float32Array(fine!.nlat * fine!.nlon); // `fine` must be a dependency below: the first render has no meta yet // run-length coded: a negative number -n is n zeros
-      let k = 0; for (const x of r.v as number[]) { if (x == null || x < 0) k += x == null ? 1 : -x; else v[k++] = x * r.unit; }
-      c.set(h, v); if (c.size > 30) c.delete(c.keys().next().value!);
+      const v = new Uint16Array(fine!.nlat * fine!.nlon); // run-length coded: a negative number -n is n zeros
+      let k = 0; for (const x of r.v as number[]) { if (x == null || x < 0) k += x == null ? 1 : -x; else v[k++] = x; }
+      c.set(h, v);
+      if (c.size > 80) { // keep the hours nearest the playhead
+        const hrs = fine!.hours, at = hrs.indexOf(h); let far = '', fd = -1;
+        for (const k2 of c.keys()) { const d = Math.abs(hrs.indexOf(k2) - at); if (d > fd) { fd = d; far = k2; } }
+        c.delete(far);
+      }
       return v;
     } catch { c.set(h, null); return null; }
   }, [fine]);
@@ -210,15 +215,16 @@ export function useFineRain(meta: GridMeta | null, hour: string, enabled: boolea
     if (!enabled || !fine || !fine.hours.includes(hour)) { setCur(null); return; }
     let cancelled = false;
     (async () => {
-      const v = await load(hour);
+      const raw = await load(hour);
       if (cancelled) return;
-      if (v) setCur({ hour, values: v });
-      for (let i = 1; i <= ahead && !cancelled; i++) {
-        const h = new Date(Date.parse(hour + ':00Z') + i * dir * 3600_000).toISOString().slice(0, 13) + ':00';
-        if (fine.hours.includes(h)) await load(h);
-      }
+      if (raw) { const f = new Float32Array(raw.length); for (let i = 0; i < raw.length; i++) f[i] = raw[i] * fine.unit; setCur({ hour, values: f }); }
+      // warm the cache outwards from the playhead (now first, then one hour later, one earlier, ...) so replay never waits
+      const hrs = fine.hours, at = hrs.indexOf(hour);
+      const order: string[] = [];
+      for (let d = 1; d < hrs.length; d++) { if (at + d < hrs.length) order.push(hrs[at + d]); if (at - d >= 0) order.push(hrs[at - d]); }
+      for (let i = 0; i < Math.min(order.length, 70) && !cancelled; i += 3) await Promise.all(order.slice(i, i + 3).map(load));
     })();
     return () => { cancelled = true; };
-  }, [enabled, hour, key, ahead, dir, load]); // eslint-disable-line
+  }, [enabled, hour, key, load]); // eslint-disable-line
   return enabled && fine && cur ? { grid: fine as GridSpec, values: cur.values as unknown as (number | null)[] } : null;
 }

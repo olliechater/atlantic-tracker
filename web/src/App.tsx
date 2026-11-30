@@ -339,8 +339,12 @@ export default function App() {
         } catch { return false; }
       };
       const cur = Math.max(0, all.indexOf(gHourRef.current));
-      for (let i = cur; i < all.length && !cancelled; i += chunk) { if (!(await fetchRun(i, Math.min(i + chunk - 1, all.length - 1)))) { await sleep(5000); } await sleep(120); }
-      for (let i = cur - 1; i >= 0 && !cancelled; i -= chunk) { if (!(await fetchRun(Math.max(i - chunk + 1, 0), i))) { await sleep(5000); } await sleep(120); }
+      // outwards from the playhead: a block ahead, a block behind, and so on (replay in either direction never waits)
+      const blk = 12; let fwd = cur, bwd = cur - 1;
+      while ((fwd < all.length || bwd >= 0) && !cancelled) {
+        if (fwd < all.length) { if (!(await fetchRun(fwd, Math.min(fwd + blk - 1, all.length - 1)))) { await sleep(5000); } fwd += blk; await sleep(120); }
+        if (bwd >= 0 && !cancelled) { if (!(await fetchRun(Math.max(bwd - blk + 1, 0), bwd))) { await sleep(5000); } bwd -= blk; await sleep(120); }
+      }
       if (!cancelled) setBgLoad(null);
     })();
     return () => { cancelled = true; };

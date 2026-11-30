@@ -20,20 +20,53 @@ export function bilinear(values: ArrayLike<number | null>, g: GridSpec, lat: num
 }
 
 /** Canvas whose rows are linear in Web-Mercator Y, so it can sit on a MapLibre image source. */
-export function renderScalar(values: GridValues, g: GridSpec, stops: Stop[], alpha = 0.78, pxPerDeg = 8) {
+export function scalarSize(g: GridSpec, pxPerDeg = 8) {
+  const W = Math.round((g.lonMax - g.lonMin) * pxPerDeg), y0 = mercY(g.latMax), y1 = mercY(g.latMin);
+  return { W, H: Math.round(((y0 - y1) / ((g.lonMax - g.lonMin) * Math.PI / 180)) * W) };
+}
+const imgCache = new WeakMap<HTMLCanvasElement, ImageData>();
+const lutCache = new WeakMap<Stop[], { lo: number; k: number; rgb: Uint8Array }>();
+/** 4096-step colour table over the stops' value range (the per-pixel colour search was the slow part of replay). */
+function colourLut(stops: Stop[]) {
+  let t = lutCache.get(stops); if (t) return t;
+  const lo = stops[0][0], hi = stops[stops.length - 1][0], N = 4096, rgb = new Uint8Array(N * 3);
+  for (let i = 0; i < N; i++) { const [r, g, b] = colorRGB(stops, lo + ((hi - lo) * i) / (N - 1)); rgb[i * 3] = r; rgb[i * 3 + 1] = g; rgb[i * 3 + 2] = b; }
+  lutCache.set(stops, (t = { lo, k: (N - 1) / (hi - lo), rgb })); return t;
+}
+/** Paints the grid into a canvas (a given one is reused when the size matches, so a MapLibre canvas source can keep showing it). */
+export function renderScalar(values: GridValues, g: GridSpec, stops: Stop[], alpha = 0.78, pxPerDeg = 8, into?: HTMLCanvasElement) {
   const W = Math.round((g.lonMax - g.lonMin) * pxPerDeg);
   const y0 = mercY(g.latMax), y1 = mercY(g.latMin);
   const H = Math.round(((y0 - y1) / ((g.lonMax - g.lonMin) * Math.PI / 180)) * W);
-  const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const ctx = c.getContext('2d')!; const img = ctx.createImageData(W, H);
+  const c = into && into.width === W && into.height === H ? into : (into ?? document.createElement('canvas'));
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  const ctx = c.getContext('2d')!;
+  let img = imgCache.get(c); if (!img || img.width !== W || img.height !== H) imgCache.set(c, (img = ctx.createImageData(W, H))); else img.data.fill(0);
+  const px = new Uint32Array(img.data.buffer), A = Math.round(alpha * 255) << 24;
+  const lut = colourLut(stops), n = lut.rgb.length / 3 - 1;
+  // per-column and per-row interpolation positions, computed once
+  const cj = new Int32Array(W), ct = new Float32Array(W);
+  for (let x = 0; x < W; x++) {
+    const fj = (g.lonMin + ((g.lonMax - g.lonMin) * (x + 0.5)) / W - g.lonMin) / g.step;
+    if (fj < 0 || fj > g.nlon - 1) { cj[x] = -1; continue; }
+    const j0 = Math.min(Math.floor(fj), g.nlon - 2); cj[x] = j0; ct[x] = fj - j0;
+  }
   for (let y = 0; y < H; y++) {
-    const lat = invMercY(y0 + ((y1 - y0) * (y + 0.5)) / H);
+    const lat = invMercY(y0 + ((y1 - y0) * (y + 0.5)) / H), fi = (lat - g.latMin) / g.step;
+    if (fi < 0 || fi > g.nlat - 1) continue;
+    const i0 = Math.min(Math.floor(fi), g.nlat - 2), ti = fi - i0, r0 = i0 * g.nlon, r1 = r0 + g.nlon, row = y * W;
     for (let x = 0; x < W; x++) {
-      const lon = g.lonMin + ((g.lonMax - g.lonMin) * (x + 0.5)) / W;
-      const v = bilinear(values, g, lat, lon);
-      if (v == null) continue;
-      const [r, gg, b] = colorRGB(stops, v); const o = (y * W + x) * 4;
-      img.data[o] = r; img.data[o + 1] = gg; img.data[o + 2] = b; img.data[o + 3] = alpha * 255;
+      const j0 = cj[x]; if (j0 < 0) continue;
+      const tj = ct[x];
+      const a = values[r0 + j0], b = values[r0 + j0 + 1], c2 = values[r1 + j0], d = values[r1 + j0 + 1];
+      let sum = 0, ws = 0, w: number;
+      if (a != null && a === a) { w = (1 - ti) * (1 - tj); sum += a * w; ws += w; }
+      if (b != null && b === b) { w = (1 - ti) * tj; sum += b * w; ws += w; }
+      if (c2 != null && c2 === c2) { w = ti * (1 - tj); sum += c2 * w; ws += w; }
+      if (d != null && d === d) { w = ti * tj; sum += d * w; ws += w; }
+      if (ws <= 0.35) continue; // too few valid neighbours: transparent
+      let k = ((sum / ws - lut.lo) * lut.k) | 0; k = k < 0 ? 0 : k > n ? n : k; k *= 3;
+      px[row + x] = A | (lut.rgb[k + 2] << 16) | (lut.rgb[k + 1] << 8) | lut.rgb[k];
     }
   }
   ctx.putImageData(img, 0, 0);

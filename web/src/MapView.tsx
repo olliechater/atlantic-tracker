@@ -6,7 +6,7 @@ import landLines from './land-lines.json';
 import type { GridSpec, GridValues } from './api';
 import { colorExpr, type LayerDef } from './colors';
 import { Particles, type Field } from './particles';
-import { bilinear, gridCorners, isolines, renderScalar } from './geo';
+import { bilinear, gridCorners, isolines, renderScalar, scalarSize } from './geo';
 
 export interface FleetPt { id: string; name: string; lat: number; lon: number; t: number; stale: boolean; hb: boolean; sel: boolean }
 export interface RoutePt { idx: number; lat: number; lon: number; v: number | null; rot: number | null }
@@ -56,6 +56,7 @@ function tilesFor(m: maplibregl.Map, maxz: number) {
 const MapView = forwardRef<MapHandle, Props>((p, ref) => {
   const box = useRef<HTMLDivElement>(null); const cv = useRef<HTMLCanvasElement>(null); const cv2 = useRef<HTMLCanvasElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null); const [ready, setReady] = useState(false);
+  const ovCv = useRef<HTMLCanvasElement | null>(null);
   const partsWind = useRef<Particles | null>(null); const partsCur = useRef<Particles | null>(null);
   const cb = useRef(p); cb.current = p;
 
@@ -91,8 +92,9 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       for (let lon = -180; lon <= 180; lon += 10) grat.push(line([[lon, -80], [lon, 80]]));
       for (let lat = -80; lat <= 80; lat += 10) grat.push(line([[-180, lat], [180, lat]]));
       map.addImage('arrow', arrowImage(), { sdf: true });
-      const blank = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-      map.addSource('overlay', { type: 'image', url: blank, coordinates: gridCorners({ latMin: 0, latMax: 50, lonMin: -84, lonMax: 0 } as GridSpec) });
+      // The colour map is drawn straight into a canvas source (no PNG encode/decode per frame, which is what made replay choppy).
+      ovCv.current = document.createElement('canvas'); ovCv.current.width = ovCv.current.height = 1;
+      map.addSource('overlay', { type: 'canvas', canvas: ovCv.current, animate: false, coordinates: gridCorners({ latMin: 0, latMax: 50, lonMin: -84, lonMax: 0 } as GridSpec) } as any);
       map.addLayer({ id: 'overlay', type: 'raster', source: 'overlay', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-opacity': 1 } });
       map.addSource('land', { type: 'geojson', data: landFill as any });
       map.addSource('land-edge', { type: 'geojson', data: landLines as any });
@@ -174,10 +176,20 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
   useEffect(() => { if (!ready) return; src('dirarrows')?.setData(fc(p.dirArrows.map((a) => pt(a.lon, a.lat, { rot: a.rot }))) as any); }, [ready, p.dirArrows]);
 
   useEffect(() => { const m = mapRef.current; if (!ready || !m) return;
-    const s = m.getSource('overlay') as maplibregl.ImageSource;
     if (!p.scalar || !p.grid || !p.showScalar) { m.setLayoutProperty('overlay', 'visibility', 'none'); return; }
-    const c = renderScalar(p.scalar, p.grid, p.layer.stops, 0.78, p.grid.step < 1 ? 12 : 8); // the finer rain grid gets a sharper picture
-    s.updateImage({ url: c.toDataURL('image/png'), coordinates: gridCorners(p.grid) });
+    const { W, H } = scalarSize(p.grid, 8);
+    let cv = ovCv.current;
+    if (!cv || cv.width !== W || cv.height !== H) { // a different grid: a canvas source cannot be resized, so swap it in at the same place in the layer stack
+      const layers = m.getStyle().layers, at = layers.findIndex((l) => l.id === 'overlay'), before = at >= 0 ? layers[at + 1]?.id : undefined;
+      if (m.getLayer('overlay')) m.removeLayer('overlay');
+      if (m.getSource('overlay')) m.removeSource('overlay');
+      cv = ovCv.current = document.createElement('canvas'); cv.width = W; cv.height = H;
+      m.addSource('overlay', { type: 'canvas', canvas: cv, animate: false, coordinates: gridCorners(p.grid) } as any);
+      m.addLayer({ id: 'overlay', type: 'raster', source: 'overlay', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-opacity': 1 } }, before);
+    }
+    renderScalar(p.scalar, p.grid, p.layer.stops, 0.78, 8, cv);
+    const cs = m.getSource('overlay') as any; cs.setCoordinates(gridCorners(p.grid));
+    cs.play(); m.triggerRepaint(); m.once('render', () => cs.pause()); // upload the new pixels once
     m.setLayoutProperty('overlay', 'visibility', 'visible');
   }, [ready, p.scalar, p.grid, p.layer, p.showScalar]);
   // Satellite tiles are plain <img> elements under a transparent map canvas: NASA GIBS sends no CORS headers,
