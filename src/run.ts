@@ -4,6 +4,7 @@ import { createApp } from './server.ts';
 import { pollOnce } from './poll.ts';
 import { openDb } from './db.ts';
 import { refreshGrid, lastGridRun, planPastDays } from './grid.ts';
+import { refreshNoaa, initNoaaTables } from './noaa.ts';
 
 /** One process: HTTP server + 4-hourly position polling + 6-hourly weather grid refresh. */
 const PORT = Number(process.env.PORT ?? 8787);
@@ -31,6 +32,7 @@ async function gridIfStale() {
     const pastDays = planPastDays(db);
     const r = await refreshGrid(db, undefined, { pastDays, pauseMs: pastDays > 2 ? 5000 : 3000 });
     console.log(`[${new Date().toISOString()}] weather grid: ${r.hours} hours stored`, r.problems.length ? r.problems : '');
+    try { initNoaaTables(db); const n = await refreshNoaa(db); console.log(`[${new Date().toISOString()}] NOAA GFS grid: ${n.hours} hours stored`, n.problems.length ? n.problems : ''); } catch (e: any) { console.log('NOAA grid failed:', e?.message ?? e); }
   } finally { db.close(); }
 }
 

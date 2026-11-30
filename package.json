@@ -11,6 +11,6 @@
     "start": "node --no-warnings --experimental-strip-types src/run.ts",
     "probe": "node --no-warnings --experimental-strip-types src/probe.ts",
     "probe2": "node --no-warnings --experimental-strip-types src/probe2.ts",
-    "test": "node --no-warnings --experimental-strip-types --test test/pipeline.test.ts test/grid.test.ts test/hazards.test.ts test/sat.test.ts"
+    "test": "node --no-warnings --experimental-strip-types --test test/pipeline.test.ts test/grid.test.ts test/hazards.test.ts test/sat.test.ts test/noaa.test.ts"
   }
 }

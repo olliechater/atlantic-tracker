@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { api, type GridMeta, type GridValues, type Journey, type Status, type Track } from './api';
+import { api, wxSource, type GridMeta, type GridValues, type Journey, type Status, type Track } from './api';
 import { LAYERS, layerById, colorCss, type LayerDef } from './colors';
 import { SATS, satFor, useSatAny, useSatPreload, ModelCompare, HazardsPanel, type SatId } from './Extras';
 import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
@@ -41,6 +41,9 @@ export default function App() {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [journey, setJourney] = useState<Journey[]>([]);
   const [meta, setMeta] = useState<GridMeta | null>(null);
+  const [wxSrc, setWxSrc] = useState<'om' | 'noaa'>(() => { try { const v = localStorage.getItem('wxsrc'); if (v === 'noaa') { wxSource.v = 'noaa'; return 'noaa'; } } catch { /* ignore */ } return 'om'; });
+  /* Only accept a grid description from the source that is still selected (a late answer from the old one is dropped). */
+  const loadMeta = useCallback(() => { const s = wxSource.v; return api.gridMeta().then((m) => { if (wxSource.v === s) setMeta(m); }).catch(() => {}); }, []);
   const [err, setErr] = useState<string | null>(null);
   const [nowS, setNowS] = useState(() => Math.floor(Date.now() / 1000));
   const [T, setT] = useState<number | null>(null);
@@ -85,11 +88,11 @@ export default function App() {
       setStatus(s); setTracks(t.boats); setJourney(j); setErr(null);
     } catch (e: any) { setErr(String(e?.message ?? e)); }
   }, []);
-  useEffect(() => { loadAll(); api.gridMeta().then(setMeta).catch(() => {}); }, [loadAll]);
+  useEffect(() => { loadAll(); loadMeta(); }, [loadAll, loadMeta]);
   const refreshing = !!status?.gridRefresh?.running;
   useEffect(() => {
     if (!refreshing) return;
-    const id = setInterval(() => api.status().then((s) => { setStatus(s); if (!s.gridRefresh?.running) api.gridMeta().then(setMeta).catch(() => {}); }).catch(() => {}), 3000);
+    const id = setInterval(() => api.status().then((s) => { setStatus(s); if (!s.gridRefresh?.running) loadMeta(); }).catch(() => {}), 3000);
     return () => clearInterval(id);
   }, [refreshing]);
   useEffect(() => {
@@ -101,9 +104,9 @@ export default function App() {
         setErr(null);
       } catch (e: any) { setErr('Server unreachable'); }
     }, 30_000);
-    const g = setInterval(() => api.gridMeta().then(setMeta).catch(() => {}), 10 * 60_000);
+    const g = setInterval(() => loadMeta(), 10 * 60_000);
     return () => { clearInterval(id); clearInterval(g); };
-  }, [loadAll]);
+  }, [loadAll, loadMeta]);
 
   const hbId = status?.boatId ?? null;
   const hb = useMemo(() => tracks.find((t) => t.id === hbId) ?? tracks.find((t) => t.name === 'Hummingbird') ?? null, [tracks, hbId]);
@@ -237,17 +240,18 @@ export default function App() {
   const cache = useRef(new Map<string, Record<string, GridValues | null>>());
   const [gridData, setGridData] = useState<{ hour: string; data: Record<string, GridValues | null>; run: string | null } | null>(null);
   useEffect(() => {
+    const cch = cache.current;
     if (!meta || !gridAvailable || !needed.length) { setGridData(null); return; }
     let cancelled = false;
     const id = setTimeout(async () => {
-      const have = cache.current.get(gHour) ?? {};
+      const have = cch.get(gHour) ?? {};
       const missing = needed.filter((v) => !(v in have));
       let run = gridData?.hour === gHour ? gridData.run : null;
       if (missing.length) {
         try {
           const r = await api.grid(missing, gHour);
-          Object.assign(have, r.data); cache.current.set(gHour, have); run = r.runUtc ?? run;
-          if (cache.current.size > 1200) cache.current.delete(cache.current.keys().next().value!);
+          Object.assign(have, r.data); cch.set(gHour, have); run = r.runUtc ?? run;
+          if (cch.size > 1200) cch.delete(cch.keys().next().value!);
         } catch { return; }
       }
       if (!cancelled) setGridData({ hour: gHour, data: have, run });
@@ -256,6 +260,7 @@ export default function App() {
   }, [meta, gridAvailable, gHour, needed.join(',')]); // eslint-disable-line
   // Prefetch the hours just ahead (more while playing fast) so replay never waits on the network.
   useEffect(() => {
+    const cch = cache.current;
     if (!meta || !needed.length) return;
     let cancelled = false;
     const ahead = playing ? Math.min(Math.max(Math.round(rate * 12), 24), 144) : 12;
@@ -263,7 +268,7 @@ export default function App() {
     for (let i = playing ? 0 : -6; i <= ahead; i++) {
       const h = new Date(Date.parse(gHour + ':00Z') + i * (playing ? dir : 1) * 3600_000).toISOString().slice(0, 13) + ':00';
       if (!meta.hours.includes(h)) continue;
-      const have = cache.current.get(h);
+      const have = cch.get(h);
       if (needed.some((v) => !have || !(v in have))) want.push(h);
     }
     setWxErr(false);
@@ -278,7 +283,7 @@ export default function App() {
           for (const x of r.hours) {
             if (!x.data) continue;
             const h = x.hour;
-            cache.current.set(h, Object.assign(cache.current.get(h) ?? {}, x.data));
+            cch.set(h, Object.assign(cch.get(h) ?? {}, x.data));
           }
           doneH += r.hours.length; if (want.length > 4) setWxLoad({ done: Math.min(doneH, want.length), total: want.length });
         } catch {
@@ -287,7 +292,7 @@ export default function App() {
           for (let k = i; k <= j && !cancelled; k++) {
             try {
               const r = await api.grid(needed, want[k]);
-              cache.current.set(want[k], Object.assign(cache.current.get(want[k]) ?? {}, r.data));
+              cch.set(want[k], Object.assign(cch.get(want[k]) ?? {}, r.data));
               doneH++; if (want.length > 4) setWxLoad({ done: Math.min(doneH, want.length), total: want.length });
             } catch { failed = true; break; }
           }
@@ -303,10 +308,11 @@ export default function App() {
   // Background download of the whole weather timeline (nearest hours first), so scrubbing/replay never waits.
   gHourRef.current = gHour;
   useEffect(() => {
+    const cch = cache.current;
     if (!meta || !needed.length) { setBgLoad(null); return; }
     let cancelled = false;
     const all = meta.hours;
-    const missing = (h: string) => { const have = cache.current.get(h); return needed.some((v) => !have || !(v in have)); };
+    const missing = (h: string) => { const have = cch.get(h); return needed.some((v) => !have || !(v in have)); };
     const total = all.filter(missing).length;
     if (!total) { setBgLoad(null); return; }
     let done = 0; setBgLoad({ done: 0, total });
@@ -318,7 +324,7 @@ export default function App() {
         const want = all.slice(i0, i1 + 1).filter(missing); if (!want.length) return true;
         try {
           const r = await api.gridRange(needed, all[i0], i1 - i0 + 1);
-          for (const x of r.hours) if (x.data) cache.current.set(x.hour, Object.assign(cache.current.get(x.hour) ?? {}, x.data));
+          for (const x of r.hours) if (x.data) cch.set(x.hour, Object.assign(cch.get(x.hour) ?? {}, x.data));
           done += want.length; if (!cancelled) setBgLoad({ done: Math.min(done, total), total });
           return true;
         } catch { return false; }
@@ -334,6 +340,12 @@ export default function App() {
   // Use cached data for this hour straight away; while a new hour is still loading keep showing the previous one
   // (never blank the overlay between frames).
   const lastGd = useRef<Record<string, GridValues | null> | null>(null);
+  const switchSrc = (v: 'om' | 'noaa') => {
+    if (v === wxSource.v) return;
+    wxSource.v = v; cache.current = new Map(); lastGd.current = null;
+    try { localStorage.setItem('wxsrc', v); } catch { /* ignore */ }
+    setGridData(null); setMeta(null); setWxSrc(v); loadMeta();
+  };
   const cachedNow = (() => { const h = cache.current.get(gHour); return h && needed.every((v) => v in h) ? h : null; })();
   const fresh = cachedNow ?? (gridData && gridData.hour === gHour ? gridData.data : null);
   if (fresh) lastGd.current = fresh;
@@ -503,6 +515,10 @@ export default function App() {
           {layer.dir && <label><input type="checkbox" checked={dirArrows} onChange={(e) => setDirArrows(e.target.checked)} /> Direction arrows</label>}
           <label><input type="checkbox" checked={showRoute} onChange={(e) => setShowRoute(e.target.checked)} /> Route weather</label>
         </div>
+        <label className="row"><span>Weather source</span>
+          <select value={wxSrc} onChange={(e) => switchSrc(e.target.value as 'om' | 'noaa')}><option value="om">Open-Meteo (race area)</option><option value="noaa">NOAA GFS (wide map)</option></select>
+        </label>
+        <div className="lnote">{wxSrc === 'noaa' ? 'NOAA GFS model forecast (latest run per hour), covering 10°S–66°N and 100°W–26°E. Not provided by NOAA here: ocean currents and rain probability.' : 'Open-Meteo model forecast (latest run per hour), covering 0–50°N and 84°W–0°.'}{meta && !meta.vars.includes(layer.v) ? ` ${layer.label} is not available from this source.` : ''}</div>
         <label className="row"><span>Satellite</span>
           <select value={satId} onChange={(e) => setSatId(e.target.value as SatId)}><option value="off">Off</option>{SATS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
         </label>

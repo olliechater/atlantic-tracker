@@ -24,7 +24,10 @@ async function j<T>(url: string, cache: RequestCache = 'no-store'): Promise<T> {
   return r.json();
 }
 type GridHour = { hour: string; runUtc: string | null; data: Record<string, GridValues | null> };
-const hourFile = (h: string) => `data/grid/${h.replace(/:/g, '-')}.json`;
+/** Which weather model feeds the grid overlays: Open-Meteo ('om') or NOAA GFS ('noaa'). Read at call time. */
+export const wxSource = { v: 'om' as 'om' | 'noaa' };
+const hourFile = (h: string) => `data/${wxSource.v === 'noaa' ? 'noaa/' : ''}grid/${h.replace(/:/g, '-')}.json`;
+const srcQ = () => (wxSource.v === 'noaa' ? '&src=noaa' : '');
 const pick = (g: GridHour, vars: string[]): GridHour => ({ ...g, data: Object.fromEntries(vars.map((v) => [v, g.data[v] ?? null])) });
 const nextHour = (h: string, i: number) => new Date(Date.parse(h + ':00Z') + i * 3600_000).toISOString().slice(0, 13) + ':00';
 
@@ -32,7 +35,7 @@ export const api = STATIC ? {
   status: () => j<Status>('data/status.json'),
   tracks: () => j<{ boats: Track[] }>('data/tracks.json'),
   journey: () => j<Journey[]>('data/journey.json'),
-  gridMeta: () => j<GridMeta>('data/grid-meta.json'),
+  gridMeta: () => j<GridMeta>(wxSource.v === 'noaa' ? 'data/noaa/grid-meta.json' : 'data/grid-meta.json'),
   hazards: () => j<Hazards>('data/hazards.json'),
   gridRange: async (vars: string[], fromHour: string, n: number) => {
     const hours = await Promise.all(Array.from({ length: n }, (_, i) =>
@@ -44,10 +47,10 @@ export const api = STATIC ? {
   status: () => j<Status>('api/status'),
   tracks: () => j<{ boats: Track[] }>('api/tracks'),
   journey: () => j<Journey[]>('api/journey'),
-  gridMeta: () => j<GridMeta>('api/grid/meta'),
+  gridMeta: () => j<GridMeta>(`api/grid/meta?${srcQ()}`),
   hazards: () => j<Hazards>('api/hazards'),
   gridRange: (vars: string[], fromHour: string, n: number) =>
-    j<{ hours: GridHour[] }>(`api/grid/range?vars=${vars.join(',')}&from=${encodeURIComponent(fromHour + ':00Z')}&n=${n}`),
+    j<{ hours: GridHour[] }>(`api/grid/range?vars=${vars.join(',')}&from=${encodeURIComponent(fromHour + ':00Z')}&n=${n}${srcQ()}`),
   grid: (vars: string[], hour: string) =>
-    j<GridHour>(`api/grid?vars=${vars.join(',')}&t=${encodeURIComponent(hour + ':00Z')}`),
+    j<GridHour>(`api/grid?vars=${vars.join(',')}&t=${encodeURIComponent(hour + ':00Z')}${srcQ()}`),
 };

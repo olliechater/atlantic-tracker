@@ -11,6 +11,7 @@ import { pollOnce } from './poll.ts';
 import { fetchHazards } from './hazards.ts';
 import { restoreSat, updateSat, writeSatIndex } from './sat.ts';
 import { journeyFilled } from './journey.ts';
+import { getNoaaGrid, initNoaaTables, noaaMeta, NOAA_VARS, refreshNoaa } from './noaa.ts';
 import { ALL_VARS, gridMeta, getGrid, initGridTables, lastGridRun, planPastDays, refreshGrid } from './grid.ts';
 
 const outDir = process.argv[2] ?? 'site';
@@ -62,7 +63,23 @@ async function restore(db: ReturnType<typeof openDb>) {
     await Promise.all(Array.from({ length: 8 }, worker));
     if (meta.latestRunUtc) db.prepare(`INSERT INTO grid_log (ran_utc, status, detail) VALUES (?,?,?)`).run(meta.latestRunUtc, 'ok', 'restored');
   }
-  console.log(`restored ${n} fixes, ${gh} grid hours`);
+  const nmeta = await getPrev<{ hours: string[]; latestRunUtc: string | null }>('noaa/grid-meta.json');
+  let nh = 0;
+  if (nmeta) {
+    initNoaaTables(db);
+    const ins = db.prepare(`INSERT OR REPLACE INTO grid_noaa VALUES (?,?,?,?)`);
+    const queue = [...nmeta.hours];
+    const worker = async () => {
+      for (let h = queue.shift(); h; h = queue.shift()) {
+        const g = await getPrev<{ hour: string; runUtc: string | null; data: Record<string, unknown> }>(`noaa/grid/${hourFile(h)}`);
+        if (!g) continue;
+        for (const [v, arr] of Object.entries(g.data)) if (arr) ins.run(v, g.hour, g.runUtc ?? nmeta.latestRunUtc ?? new Date().toISOString(), JSON.stringify(arr));
+        nh++;
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, worker));
+  }
+  console.log(`restored ${n} fixes, ${gh} grid hours, ${nh} NOAA grid hours`);
 }
 
 async function exportSite(db: ReturnType<typeof openDb>) {
@@ -84,6 +101,9 @@ async function exportSite(db: ReturnType<typeof openDb>) {
   const meta = gridMeta(db);
   w('grid-meta.json', meta);
   for (const h of meta.hours) w(`grid/${hourFile(h)}`, getGrid(db, ALL_VARS, h + ':00Z'));
+  mkdirSync(path.join(dataDir, 'noaa', 'grid'), { recursive: true });
+  const nm = noaaMeta(db);
+  if (nm.hours.length) { w('noaa/grid-meta.json', nm); for (const h of nm.hours) w(`noaa/grid/${hourFile(h)}`, getNoaaGrid(db, NOAA_VARS, h + ':00Z')); }
   w('weather-cache.json', {
     hourly: db.prepare(`SELECT * FROM weather_hourly`).all(),
     fetchLog: db.prepare(`SELECT * FROM weather_fetch_log`).all(),
@@ -113,6 +133,10 @@ async function exportSite(db: ReturnType<typeof openDb>) {
       const r = await refreshGrid(db2, undefined, { pastDays: planPastDays(db2), pauseMs: 4000 });
       console.log('weather grid:', r.hours, 'hours', r.problems.length ? r.problems : '');
     } catch (e: any) { console.error('weather grid failed:', e?.message ?? e); }
+    try { // NOAA GFS (second source, no rate limit): failures never stop the site publishing
+      const r = await refreshNoaa(db2);
+      console.log('NOAA GFS grid:', r.hours, 'hours', r.run ?? '', r.problems.length ? r.problems : '');
+    } catch (e: any) { console.error('NOAA grid failed:', e?.message ?? e); }
     db2.close();
   }
   const db3 = openDb();

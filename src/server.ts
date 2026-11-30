@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { journeyFilled } from './journey.ts';
 import { fetchHazards, type Hazards } from './hazards.ts';
 import { gridMeta, getGrid, lastGridRun, gridProgress } from './grid.ts';
+import { getNoaaGrid, initNoaaTables, noaaMeta } from './noaa.ts';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -22,6 +23,7 @@ export function createApp(opts: { dbPath: string; webDir: string; boat: string; 
   const open = () => { const d = new DatabaseSync(opts.dbPath, { readOnly: true }); d.exec('PRAGMA busy_timeout = 5000'); return d; };
   let db = open();
   // read-only handle can't create tables; ensure grid tables exist via a short writable open
+  try { const w0 = new DatabaseSync(opts.dbPath); initNoaaTables(w0); w0.close(); } catch { /* ignore */ }
   try { const w = new DatabaseSync(opts.dbPath); w.exec(`CREATE TABLE IF NOT EXISTS grid_hourly (var TEXT NOT NULL, hour_utc TEXT NOT NULL, run_utc TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (var, hour_utc)); CREATE TABLE IF NOT EXISTS grid_log (id INTEGER PRIMARY KEY, ran_utc TEXT NOT NULL, status TEXT NOT NULL, detail TEXT);`); w.close(); } catch { /* ignore */ }
 
   // Hazard feeds are fetched in the background (every 3 h) and served from memory.
@@ -76,14 +78,17 @@ export function createApp(opts: { dbPath: string; webDir: string; boat: string; 
       if (p === '/api/hazards') return json(req, res, hazards ?? { fetchedUtc: null, sources: { nga: 'unavailable', nhc: 'unavailable' }, storms: [], warnings: [], warningsTotal: 0 });
       if (p === '/api/tracks') return json(req, res, tracks());
       if (p === '/api/journey') return json(req, res, journey());
-      if (p === '/api/grid/meta') return json(req, res, gridMeta(db));
+      const noaa = url.searchParams.get('src') === 'noaa'; // second weather source (NOAA GFS)
+      const gm = () => (noaa ? noaaMeta(db) : gridMeta(db));
+      const gg = (vars: string[], t: string) => (noaa ? getNoaaGrid(db, vars, t) : getGrid(db, vars, t));
+      if (p === '/api/grid/meta') return json(req, res, gm());
       if (p === '/api/grid/range') {
         const from = url.searchParams.get('from');
         const n = Math.min(Math.max(Number(url.searchParams.get('n') ?? 24) | 0, 1), 48);
         const vars = (url.searchParams.get('vars') ?? '').split(',').filter(Boolean).slice(0, 12);
         if (!from || Number.isNaN(Date.parse(from)) || !vars.length) return json(req, res, { error: 'need from and vars' }, 400);
         const t0 = Date.parse(from);
-        const hours = Array.from({ length: n }, (_, i) => getGrid(db, vars, new Date(t0 + i * 3600_000).toISOString()));
+        const hours = Array.from({ length: n }, (_, i) => gg(vars, new Date(t0 + i * 3600_000).toISOString()));
         const past = t0 + n * 3600_000 < Date.now() - 6 * 3600_000;
         return send(req, res, 200, JSON.stringify({ hours }), 'application/json', past ? 'public, max-age=86400' : 'public, max-age=300');
       }
@@ -91,7 +96,7 @@ export function createApp(opts: { dbPath: string; webDir: string; boat: string; 
         const t = url.searchParams.get('t');
         const vars = (url.searchParams.get('vars') ?? '').split(',').filter(Boolean).slice(0, 8);
         if (!t || Number.isNaN(Date.parse(t)) || !vars.length) return json(req, res, { error: 'need t and vars' }, 400);
-        return send(req, res, 200, JSON.stringify(getGrid(db, vars, t)), 'application/json', 'public, max-age=300');
+        return send(req, res, 200, JSON.stringify(gg(vars, t)), 'application/json', 'public, max-age=300');
       }
       if (p.startsWith('/api/')) return json(req, res, { error: 'not found' }, 404);
       // static
