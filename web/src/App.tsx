@@ -46,8 +46,7 @@ export default function App() {
   const loadMeta = useCallback(() => {
   const s = wxSource.v;
   const fallBack = () => { // NOAA not published/decoded on this copy (yet): quietly use Open-Meteo, unless the person picked NOAA themselves
-    let picked = false; try { picked = localStorage.getItem('wxsrc2') === 'noaa'; } catch { /* ignore */ }
-    if (s !== 'noaa' || picked || wxSource.v !== 'noaa') return false;
+    if (s !== 'noaa' || wxSource.v !== 'noaa') return false; // also when NOAA was picked by hand: an empty source shows nothing at all
     wxSource.v = 'om'; cache.current = new Map(); lastGd.current = null; setGridData(null); setWxSrc('om');
     api.gridMeta().then((m) => { if (wxSource.v === 'om') setMeta(m); }).catch(() => {});
     return true;
