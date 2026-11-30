@@ -8,7 +8,7 @@ import type { DatabaseSync } from 'node:sqlite';
  * Stored in its own table and exported under data/noaa/ so the app can switch source.
  * Not provided by GFS: ocean currents and precipitation probability (those layers show as unavailable).
  */
-export const NOAA_GRID = { latMin: -10, latMax: 66, lonMin: -100, lonMax: 26, step: 2 };
+export const NOAA_GRID = { latMin: -36, latMax: 76, lonMin: -130, lonMax: 60, step: 2 };
 export const NOAA_NLAT = Math.round((NOAA_GRID.latMax - NOAA_GRID.latMin) / NOAA_GRID.step) + 1;
 export const NOAA_NLON = Math.round((NOAA_GRID.lonMax - NOAA_GRID.lonMin) / NOAA_GRID.step) + 1;
 export const NOAA_NPTS = NOAA_NLAT * NOAA_NLON;
@@ -103,6 +103,7 @@ export async function refreshNoaa(db: DatabaseSync, opts: { nowMs?: number; paus
   const os = await import('node:os'), path = await import('node:path');
   const dl = opts.download ?? defaultDownload, decode = opts.decode ?? pythonDecode, last = opts.hours ?? HOURS;
   const log = db.prepare(`INSERT INTO grid_noaa_log (ran_utc, status, detail) VALUES (?,?,?)`);
+  db.prepare(`DELETE FROM grid_noaa WHERE json_array_length(data) != ?`).run(NOAA_NPTS); // stored under an older (smaller) grid: drop, it can't be mixed
   const have = (db.prepare(`SELECT MAX(run_utc) r FROM grid_noaa`).get() as any)?.r as string | null;
   const problems: string[] = [];
   for (const cyc of cycles(opts.nowMs ?? Date.now())) {

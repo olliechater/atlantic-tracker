@@ -25,7 +25,7 @@ test('latest cycle is a 6-hourly run at least ~4 h old', () => {
 });
 test('request urls cover the grid region and the right files', () => {
   const c = cycles(NOW, 1)[0];
-  assert.ok(atmUrl(c, 7).includes('gfs.t06z.pgrb2.0p25.f007') && atmUrl(c, 7).includes('toplat=66') && atmUrl(c, 7).includes('leftlon=-100'));
+  assert.ok(atmUrl(c, 7).includes('gfs.t06z.pgrb2.0p25.f007') && atmUrl(c, 7).includes(`toplat=${NOAA_GRID.latMax}`) && atmUrl(c, 7).includes(`leftlon=${NOAA_GRID.lonMin}`));
   assert.ok(waveUrl(c, 7).includes('gfswave.t06z.global.0p25.f007.grib2') && waveUrl(c, 7).includes('var_SWELL=on'));
 });
 test('converts SI model fields to knots / hPa / degC / mm and keeps sea temperature to sea points', () => {
@@ -73,12 +73,12 @@ test('tools/grib2grid.py resamples a real GRIB2 file onto the 2-degree grid', { 
 import numpy as np
 from eccodes import *
 h=codes_grib_new_from_samples('regular_ll_sfc_grib2')
-codes_set(h,'Ni',505); codes_set(h,'Nj',305)
-codes_set(h,'latitudeOfFirstGridPointInDegrees',66.0); codes_set(h,'latitudeOfLastGridPointInDegrees',-10.0)
-codes_set(h,'longitudeOfFirstGridPointInDegrees',260.0); codes_set(h,'longitudeOfLastGridPointInDegrees',26.0)
+codes_set(h,'Ni',761); codes_set(h,'Nj',449)
+codes_set(h,'latitudeOfFirstGridPointInDegrees',76.0); codes_set(h,'latitudeOfLastGridPointInDegrees',-36.0)
+codes_set(h,'longitudeOfFirstGridPointInDegrees',230.0); codes_set(h,'longitudeOfLastGridPointInDegrees',60.0)
 codes_set(h,'iDirectionIncrementInDegrees',0.25); codes_set(h,'jDirectionIncrementInDegrees',0.25); codes_set(h,'jScansPositively',0)
 codes_set(h,'shortName','2t'); codes_set(h,'typeOfLevel','heightAboveGround'); codes_set(h,'level',2)
-la=66-0.25*np.arange(305); LA,_=np.meshgrid(la,np.arange(505),indexing='ij')
+la=76-0.25*np.arange(449); LA,_=np.meshgrid(la,np.arange(761),indexing='ij')
 codes_set(h,'bitmapPresent',0); codes_set_values(h,(273.15+LA).flatten())
 codes_write(h,open('/tmp/_t2.grb','wb'))`;
   assert.equal(spawnSync('python3', ['-c', make]).status, 0);
@@ -86,5 +86,5 @@ codes_write(h,open('/tmp/_t2.grb','wb'))`;
   const r = spawnSync('python3', ['tools/grib2grid.py', out, String(NOAA_GRID.latMin), String(NOAA_GRID.latMax), String(NOAA_GRID.lonMin), String(NOAA_GRID.lonMax), String(NOAA_GRID.step), 'atm:/tmp/_t2.grb:3'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const t2 = JSON.parse(readFileSync(out, 'utf8'))['3'].t2 as number[];
-  assert.equal(t2.length, NOAA_NPTS); assert.equal(t2[0], 263.15); assert.equal(t2[NOAA_NPTS - 1], 339.15);
+  assert.equal(t2.length, NOAA_NPTS); assert.equal(t2[0], 237.15); assert.equal(t2[NOAA_NPTS - 1], 349.15);
 });

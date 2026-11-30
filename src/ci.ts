@@ -11,7 +11,7 @@ import { pollOnce } from './poll.ts';
 import { fetchHazards } from './hazards.ts';
 import { restoreSat, updateSat, writeSatIndex } from './sat.ts';
 import { journeyFilled } from './journey.ts';
-import { getNoaaGrid, initNoaaTables, noaaMeta, NOAA_VARS, refreshNoaa } from './noaa.ts';
+import { getNoaaGrid, initNoaaTables, noaaMeta, NOAA_NPTS, NOAA_VARS, refreshNoaa } from './noaa.ts';
 import { ALL_VARS, gridMeta, getGrid, initGridTables, lastGridRun, planPastDays, refreshGrid } from './grid.ts';
 
 const outDir = process.argv[2] ?? 'site';
@@ -73,7 +73,7 @@ async function restore(db: ReturnType<typeof openDb>) {
       for (let h = queue.shift(); h; h = queue.shift()) {
         const g = await getPrev<{ hour: string; runUtc: string | null; data: Record<string, unknown> }>(`noaa/grid/${hourFile(h)}`);
         if (!g) continue;
-        for (const [v, arr] of Object.entries(g.data)) if (arr) ins.run(v, g.hour, g.runUtc ?? nmeta.latestRunUtc ?? new Date().toISOString(), JSON.stringify(arr));
+        for (const [v, arr] of Object.entries(g.data)) if (Array.isArray(arr) && arr.length === NOAA_NPTS) ins.run(v, g.hour, g.runUtc ?? nmeta.latestRunUtc ?? new Date().toISOString(), JSON.stringify(arr)); // other sizes = an older grid
         nh++;
       }
     };

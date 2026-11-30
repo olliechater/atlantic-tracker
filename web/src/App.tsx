@@ -41,9 +41,19 @@ export default function App() {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [journey, setJourney] = useState<Journey[]>([]);
   const [meta, setMeta] = useState<GridMeta | null>(null);
-  const [wxSrc, setWxSrc] = useState<'om' | 'noaa'>(() => { try { const v = localStorage.getItem('wxsrc'); if (v === 'noaa') { wxSource.v = 'noaa'; return 'noaa'; } } catch { /* ignore */ } return 'om'; });
+  const [wxSrc, setWxSrc] = useState<'om' | 'noaa'>(() => { try { if (localStorage.getItem('wxsrc2') === 'om') return 'om'; } catch { /* ignore */ } wxSource.v = 'noaa'; return 'noaa'; });
   /* Only accept a grid description from the source that is still selected (a late answer from the old one is dropped). */
-  const loadMeta = useCallback(() => { const s = wxSource.v; return api.gridMeta().then((m) => { if (wxSource.v === s) setMeta(m); }).catch(() => {}); }, []);
+  const loadMeta = useCallback(() => {
+  const s = wxSource.v;
+  const fallBack = () => { // NOAA not published/decoded on this copy (yet): quietly use Open-Meteo, unless the person picked NOAA themselves
+    let picked = false; try { picked = localStorage.getItem('wxsrc2') === 'noaa'; } catch { /* ignore */ }
+    if (s !== 'noaa' || picked || wxSource.v !== 'noaa') return false;
+    wxSource.v = 'om'; cache.current = new Map(); lastGd.current = null; setGridData(null); setWxSrc('om');
+    api.gridMeta().then((m) => { if (wxSource.v === 'om') setMeta(m); }).catch(() => {});
+    return true;
+  };
+  return api.gridMeta().then((m) => { if (wxSource.v !== s) return; if (!m.hours.length && fallBack()) return; setMeta(m); }).catch(() => { fallBack(); });
+  }, []);
   const [err, setErr] = useState<string | null>(null);
   const [nowS, setNowS] = useState(() => Math.floor(Date.now() / 1000));
   const [T, setT] = useState<number | null>(null);
@@ -343,7 +353,7 @@ export default function App() {
   const switchSrc = (v: 'om' | 'noaa') => {
     if (v === wxSource.v) return;
     wxSource.v = v; cache.current = new Map(); lastGd.current = null;
-    try { localStorage.setItem('wxsrc', v); } catch { /* ignore */ }
+    try { localStorage.setItem('wxsrc2', v); } catch { /* ignore */ }
     setGridData(null); setMeta(null); setWxSrc(v); loadMeta();
   };
   const cachedNow = (() => { const h = cache.current.get(gHour); return h && needed.every((v) => v in h) ? h : null; })();
@@ -516,9 +526,9 @@ export default function App() {
           <label><input type="checkbox" checked={showRoute} onChange={(e) => setShowRoute(e.target.checked)} /> Route weather</label>
         </div>
         <label className="row"><span>Weather source</span>
-          <select value={wxSrc} onChange={(e) => switchSrc(e.target.value as 'om' | 'noaa')}><option value="om">Open-Meteo (race area)</option><option value="noaa">NOAA GFS (wide map)</option></select>
+          <select value={wxSrc} onChange={(e) => switchSrc(e.target.value as 'om' | 'noaa')}><option value="noaa">NOAA GFS (wide map)</option><option value="om">Open-Meteo (race area)</option></select>
         </label>
-        <div className="lnote">{wxSrc === 'noaa' ? 'NOAA GFS model forecast (latest run per hour), covering 10°S–66°N and 100°W–26°E. Not provided by NOAA here: ocean currents and rain probability.' : 'Open-Meteo model forecast (latest run per hour), covering 0–50°N and 84°W–0°.'}{meta && !meta.vars.includes(layer.v) ? ` ${layer.label} is not available from this source.` : ''}</div>
+        <div className="lnote">{wxSrc === 'noaa' ? 'NOAA GFS model forecast (latest run per hour), covering 36°S–76°N and 130°W–60°E. Not provided by NOAA here: ocean currents and rain probability.' : 'Open-Meteo model forecast (latest run per hour), covering 0–50°N and 84°W–0°.'}{meta && !meta.vars.includes(layer.v) ? ` ${layer.label} is not available from this source.` : ''}</div>
         <label className="row"><span>Satellite</span>
           <select value={satId} onChange={(e) => setSatId(e.target.value as SatId)}><option value="off">Off</option>{SATS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
         </label>
