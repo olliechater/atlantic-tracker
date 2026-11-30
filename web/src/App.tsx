@@ -595,7 +595,6 @@ export default function App() {
         })()}
         <TimeStrips tMin={tMin} tMax={tMax} tEff={tEff} nowS={nowS} pings={fixTimes}
           onPick={(t) => { setPlaying(false); setT(Math.min(Math.max(t, tMin), tMax)); }} />
-        {satId !== 'off' && !future && <div className="tl-note sat">Satellite shows observations up to now only. Slide into the shaded forecast and the map switches to the model.</div>}
         {tEff > nowS && <div className="tl-note">Forecast: model weather.{savedView.current ? ' Satellite has no forecast, so the model colour map is showing.' : ''} Boats stay at last report, never predicted.</div>}
       </footer>
 
