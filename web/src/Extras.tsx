@@ -191,17 +191,18 @@ export function useSatPreload(id: SatId, enabled: boolean) {
  * Keeps the previous hour on screen while the next one loads and warms the hours ahead while playing.
  */
 export function useFineRain(meta: GridMeta | null, hour: string, enabled: boolean, ahead: number, dir: 1 | -1) {
-  const cache = useRef(new Map<string, number[] | null>());
-  const [cur, setCur] = useState<{ hour: string; values: number[] } | null>(null);
+  const cache = useRef(new Map<string, Float32Array | null>());
+  const [cur, setCur] = useState<{ hour: string; values: Float32Array } | null>(null);
   const fine = meta?.fine ?? null;
   const key = fine ? fine.hours.length + ':' + fine.hours[fine.hours.length - 1] : '';
   useEffect(() => { cache.current = new Map(); }, [key]);
-  const load = useCallback(async (h: string) => {
+  const load = useCallback(async (h: string): Promise<Float32Array | null> => {
     const c = cache.current; if (c.has(h)) return c.get(h)!;
     try {
       const r = await api.rainFine(h);
-      const v = r.v.map((x) => (x == null ? 0 : x * r.unit));
-      c.set(h, v); if (c.size > 60) c.delete(c.keys().next().value!);
+      const v = new Float32Array(fine!.nlat * fine!.nlon); // run-length coded: a negative number -n is n zeros
+      let k = 0; for (const x of r.v as number[]) { if (x == null || x < 0) k += x == null ? 1 : -x; else v[k++] = x * r.unit; }
+      c.set(h, v); if (c.size > 30) c.delete(c.keys().next().value!);
       return v;
     } catch { c.set(h, null); return null; }
   }, []);
@@ -219,5 +220,5 @@ export function useFineRain(meta: GridMeta | null, hour: string, enabled: boolea
     })();
     return () => { cancelled = true; };
   }, [enabled, hour, key, ahead, dir, load]); // eslint-disable-line
-  return enabled && fine && cur ? { grid: fine as GridSpec, values: cur.values } : null;
+  return enabled && fine && cur ? { grid: fine as GridSpec, values: cur.values as unknown as (number | null)[] } : null;
 }

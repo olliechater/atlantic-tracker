@@ -176,7 +176,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
   useEffect(() => { const m = mapRef.current; if (!ready || !m) return;
     const s = m.getSource('overlay') as maplibregl.ImageSource;
     if (!p.scalar || !p.grid || !p.showScalar) { m.setLayoutProperty('overlay', 'visibility', 'none'); return; }
-    const c = renderScalar(p.scalar, p.grid, p.layer.stops);
+    const c = renderScalar(p.scalar, p.grid, p.layer.stops, 0.78, p.grid.step < 1 ? 12 : 8); // the finer rain grid gets a sharper picture
     s.updateImage({ url: c.toDataURL('image/png'), coordinates: gridCorners(p.grid) });
     m.setLayoutProperty('overlay', 'visibility', 'visible');
   }, [ready, p.scalar, p.grid, p.layer, p.showScalar]);

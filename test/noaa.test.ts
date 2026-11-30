@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { atmUrl, convert, cycles, FINE_NPTS, getNoaaFine, getNoaaGrid, NOAA_GRID, NOAA_NLON, NOAA_NPTS, noaaMeta, refreshNoaa, waveUrl, type Decoder } from '../src/noaa.ts';
+import { atmUrl, convert, cycles, FINE_NPTS, getNoaaFine, getNoaaGrid, rleDecode, rleEncode, NOAA_GRID, NOAA_NLON, NOAA_NPTS, noaaMeta, refreshNoaa, waveUrl, type Decoder } from '../src/noaa.ts';
 
 const fakeGrib = new Uint8Array(200).fill(1); fakeGrib.set([0x47, 0x52, 0x49, 0x42]);
 const lat = (k: number) => NOAA_GRID.latMin + Math.floor(k / NOAA_NLON) * 2, lon = (k: number) => NOAA_GRID.lonMin + (k % NOAA_NLON) * 2;
@@ -88,7 +88,7 @@ codes_write(h,open('/tmp/_t2.grb','wb'))`;
   const t2 = JSON.parse(readFileSync(out, 'utf8'))['3'].t2 as number[];
   assert.equal(t2.length, NOAA_NPTS); assert.equal(t2[0], 237.15); assert.equal(t2[NOAA_NPTS - 1], 349.15);
 });
-test('tools/grib2grid.py also produces the 0.5-degree rain lattice (block average, integers of 0.05 mm/h)', { skip: py.status !== 0 && 'python eccodes/numpy not installed' }, () => {
+test('tools/grib2grid.py also produces the native 0.25-degree rain lattice (integers of 0.05 mm/h)', { skip: py.status !== 0 && 'python eccodes/numpy not installed' }, () => {
   const make = `
 import numpy as np
 from eccodes import *
@@ -134,8 +134,9 @@ test('stores the finer 0.5-degree rain grid per hour and describes it in the met
   const db = new DatabaseSync(':memory:');
   await refreshNoaa(db, { nowMs: NOW, pauseMs: 0, download: async () => fakeGrib, decode, hours: 2 });
   const f = getNoaaFine(db, '2026-11-30T07:00:00Z');
-  assert.equal(f.v!.length, FINE_NPTS); assert.equal(f.v![0], 3); assert.equal(f.unit, 0.05);
-  const m = noaaMeta(db); assert.equal(m.fine.step, 0.5); assert.equal(m.fine.nlat * m.fine.nlon, FINE_NPTS); assert.equal(m.fine.hours.length, 3);
+  assert.equal(f.enc, 'rle'); const dv = rleDecode(f.v as number[]); assert.equal(dv.length, FINE_NPTS); assert.equal(dv[0], 3); assert.equal(dv[1], 0); assert.equal(f.unit, 0.05);
+  assert.deepEqual(rleDecode(rleEncode([0, 0, 0, 4, 0, 2, 2, 0, 0])), [0, 0, 0, 4, 0, 2, 2, 0, 0]);
+  const m = noaaMeta(db); assert.equal(m.fine.step, 0.25); assert.equal(m.fine.nlat * m.fine.nlon, FINE_NPTS); assert.equal(m.fine.hours.length, 3);
   assert.ok(!m.vars.includes('precip_fine'));
   assert.equal(getNoaaFine(db, '2026-12-25T00:00:00Z').v, null);
 });

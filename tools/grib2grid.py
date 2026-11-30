@@ -10,7 +10,7 @@ import sys
 
 import numpy as np
 
-FINE_STEP = 0.5      # degrees: finer lattice for rain only (block average of the model's 0.25-degree points)
+FINE_STEP = 0.25     # degrees: the model's native lattice, kept for rain only (cells are block-averaged if this is ever coarser)
 FINE_UNIT = 0.05     # mm/h per integer step of the stored 'prate_fine' values
 from eccodes import codes_get, codes_get_array, codes_get_values, codes_grib_new_from_file, codes_is_defined, codes_release
 
@@ -69,7 +69,7 @@ def main():
                 fj = (lons - lon_min) / step
                 i, j = np.rint(fi).astype(int), np.rint(fj).astype(int)
                 keep = (np.abs(fi - i) < 0.01) & (np.abs(fj - j) < 0.02) & (i >= 0) & (i < nlat) & (j >= 0) & (j < nlon)
-                if name == 'prate':  # finer rain lattice: average the 0.25-degree points that fall in each 0.5-degree cell
+                if name == 'prate':  # finer rain lattice: the model's native 0.25-degree rain
                     fnl, fnn = int(round((lat_max - lat_min) / FINE_STEP)) + 1, int(round((lon_max - lon_min) / FINE_STEP)) + 1
                     fi2, fj2 = np.rint((lats - lat_min) / FINE_STEP).astype(int), np.rint((lons - lon_min) / FINE_STEP).astype(int)
                     ok = (fi2 >= 0) & (fi2 < fnl) & (fj2 >= 0) & (fj2 < fnn) & (np.abs(vals) < 1e19)

@@ -12,8 +12,8 @@ export const NOAA_GRID = { latMin: -36, latMax: 76, lonMin: -130, lonMax: 60, st
 export const NOAA_NLAT = Math.round((NOAA_GRID.latMax - NOAA_GRID.latMin) / NOAA_GRID.step) + 1;
 export const NOAA_NLON = Math.round((NOAA_GRID.lonMax - NOAA_GRID.lonMin) / NOAA_GRID.step) + 1;
 export const NOAA_NPTS = NOAA_NLAT * NOAA_NLON;
-/** Finer rain lattice (0.5 degrees, same region), stored as integers of FINE_UNIT mm/h under the var 'precip_fine'. */
-export const FINE = { step: 0.5, unit: 0.05 };
+/** Finer rain lattice (the model's native 0.25 degrees, same region), stored as integers of FINE.unit mm/h under the var 'precip_fine'. */
+export const FINE = { step: 0.25, unit: 0.05 };
 export const FINE_NLAT = Math.round((NOAA_GRID.latMax - NOAA_GRID.latMin) / FINE.step) + 1;
 export const FINE_NLON = Math.round((NOAA_GRID.lonMax - NOAA_GRID.lonMin) / FINE.step) + 1;
 export const FINE_NPTS = FINE_NLAT * FINE_NLON;
@@ -97,7 +97,7 @@ export function convert(f: Record<string, (number | null)[]>) {
   put('swell_height_m', map(f.sh, (v) => rnd(v, 2)));
   put('swell_dir_deg', map(f.sd, (v) => rnd(v, 0)));
   put('swell_period_s', map(f.sp, (v) => rnd(v, 1)));
-  if (f.prate_fine) o.precip_fine = f.prate_fine; // already integers of FINE.unit mm/h on the 0.5-degree lattice
+  if (f.prate_fine) o.precip_fine = f.prate_fine; // already integers of FINE.unit mm/h on the native lattice
   if (f.tsfc && f.hs) o.sst_c = f.tsfc.map((t, k) => (t === null || f.hs[k] === null ? null : rnd(t - 273.15, 1))); // sea only: where the wave model has water
   return o;
 }
@@ -223,12 +223,16 @@ export function noaaMeta(db: DatabaseSync) {
   return { grid: { ...NOAA_GRID, nlat: NOAA_NLAT, nlon: NOAA_NLON }, hours, vars, latestRunUtc: run?.r ?? null, fine: { latMin: NOAA_GRID.latMin, latMax: NOAA_GRID.latMax, lonMin: NOAA_GRID.lonMin, lonMax: NOAA_GRID.lonMax, step: FINE.step, nlat: FINE_NLAT, nlon: FINE_NLON, unit: FINE.unit, hours: fineHours } };
 }
 
-/** The finer (0.5 degree) rain grid of one hour: integers of FINE.unit mm/h, null when that hour has none. */
+/** Run-length coding for the (mostly zero) rain grid: a negative number -n stands for n zeros. */
+export const rleEncode = (a: (number | null)[]) => { const o: number[] = []; let z = 0; for (const x of a) { if (!x) z++; else { if (z) { o.push(-z); z = 0; } o.push(x); } } if (z) o.push(-z); return o; };
+export const rleDecode = (a: number[]) => { const o: number[] = []; for (const x of a) { if (x < 0) for (let i = 0; i < -x; i++) o.push(0); else o.push(x); } return o; };
+
+/** The finer rain grid of one hour: integers of FINE.unit mm/h, run-length coded (see rleEncode); null when that hour has none. */
 export function getNoaaFine(db: DatabaseSync, hourIso: string) {
   initNoaaTables(db);
   const hour = new Date(hourIso).toISOString().slice(0, 13) + ':00';
   const r = db.prepare(`SELECT data, run_utc FROM grid_noaa WHERE var='precip_fine' AND hour_utc=?`).get(hour) as any;
-  return { hour, runUtc: (r?.run_utc ?? null) as string | null, unit: FINE.unit, v: r ? (JSON.parse(r.data) as (number | null)[]) : null };
+  return { hour, runUtc: (r?.run_utc ?? null) as string | null, unit: FINE.unit, enc: 'rle', v: r ? rleEncode(JSON.parse(r.data) as (number | null)[]) : null };
 }
 
 export function getNoaaGrid(db: DatabaseSync, vars: string[], hourIso: string) {

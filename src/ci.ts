@@ -11,7 +11,7 @@ import { pollOnce } from './poll.ts';
 import { fetchHazards } from './hazards.ts';
 import { restoreSat, updateSat, writeSatIndex } from './sat.ts';
 import { journeyFilled } from './journey.ts';
-import { FINE_NPTS, getNoaaFine, getNoaaGrid, initNoaaTables, noaaMeta, NOAA_NPTS, NOAA_VARS, refreshNoaa } from './noaa.ts';
+import { FINE_NPTS, getNoaaFine, rleDecode, getNoaaGrid, initNoaaTables, noaaMeta, NOAA_NPTS, NOAA_VARS, refreshNoaa } from './noaa.ts';
 import { ALL_VARS, gridMeta, getGrid, initGridTables, lastGridRun, planPastDays, refreshGrid } from './grid.ts';
 
 const outDir = process.argv[2] ?? 'site';
@@ -83,7 +83,8 @@ async function restore(db: ReturnType<typeof openDb>) {
         for (const [v, arr] of Object.entries(g.data)) if (Array.isArray(arr) && arr.length === NOAA_NPTS) ins.run(v, g.hour, g.runUtc ?? nmeta.latestRunUtc ?? new Date().toISOString(), JSON.stringify(arr)); // other sizes = an older grid
         if (nmeta.fine?.hours?.includes(h)) { // the finer 0.5-degree rain grid of that hour
           const f = await getPrev<{ hour: string; runUtc: string | null; v: unknown }>(`noaa/rain/${hourFile(h)}`);
-          if (f && Array.isArray(f.v) && f.v.length === FINE_NPTS) ins.run('precip_fine', f.hour, f.runUtc ?? nmeta.latestRunUtc ?? new Date().toISOString(), JSON.stringify(f.v));
+          const fv = f && Array.isArray(f.v) ? rleDecode(f.v as number[]) : null;
+          if (f && fv && fv.length === FINE_NPTS) ins.run('precip_fine', f.hour, f.runUtc ?? nmeta.latestRunUtc ?? new Date().toISOString(), JSON.stringify(fv));
         }
         nh++;
       }
