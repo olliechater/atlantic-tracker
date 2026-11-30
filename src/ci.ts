@@ -24,10 +24,17 @@ const hourFile = (h: string) => h.replace(/:/g, '-') + '.json';
 
 async function getPrev<T>(rel: string, required = false): Promise<T | null> {
   if (!siteUrl) return null;
-  const r = await fetch(`${siteUrl}/data/${rel}?t=${Date.now()}`);
-  if (r.status === 404) return null;
-  if (!r.ok) throw new Error(`restore ${rel}: HTTP ${r.status}`); // never publish over good data with a partial restore
-  return r.json() as Promise<T>;
+  let last = '';
+  for (let a = 0; a < 6; a++) { // GitHub Pages answers 503 now and then: retry before giving up
+    if (a) await new Promise((r) => setTimeout(r, 2000 * a));
+    try {
+      const r = await fetch(`${siteUrl}/data/${rel}?t=${Date.now()}`, { signal: AbortSignal.timeout(60000) });
+      if (r.status === 404) return null;
+      if (r.ok) return (await r.json()) as T;
+      last = `HTTP ${r.status}`;
+    } catch (e: any) { last = String(e?.message ?? e); }
+  }
+  throw new Error(`restore ${rel}: ${last}`); // never publish over good data with a partial restore
 }
 
 async function restore(db: ReturnType<typeof openDb>) {
