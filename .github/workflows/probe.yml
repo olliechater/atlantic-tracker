@@ -1,0 +1,19 @@
+name: probe
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          D=$(date -u -d '8 hours ago' +%Y%m%d); H=$(printf %02d $(( ( $(date -u -d '8 hours ago' +%-H) / 6 ) * 6 )))
+          echo "cycle $D $H"
+          for u in \
+            "https://nomads.ncep.noaa.gov/dods/gfs_0p25_1hr/gfs$D/gfs_0p25_1hr_${H}z.ascii?lat" \
+            "https://nomads.ncep.noaa.gov/dods/gfs_0p25_1hr/" \
+            "https://nomads.ncep.noaa.gov/dods/" \
+            "https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod/gfs.$D/$H/atmos/" \
+            "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.$D/$H/atmos/gfs.t${H}z.pgrb2.0p25.f006.idx" \
+            "https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl?dir=%2Fgfs.$D%2F$H%2Fatmos&file=gfs.t${H}z.pgrb2.0p25.f006&var_UGRD=on&lev_10_m_above_ground=on&subregion=&toplat=60&leftlon=-100&rightlon=26&bottomlat=-10" ; do
+            echo "=== $u"; curl -sS -m 30 -D - -o /tmp/b "$u" | head -12; echo "--- body:"; head -c 300 /tmp/b | tr -d '\0' | head -5; echo
+          done
+          which wgrib2 || (sudo apt-get install -y wgrib2 >/dev/null 2>&1 && which wgrib2) || echo "no wgrib2"
