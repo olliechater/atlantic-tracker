@@ -84,7 +84,7 @@ export default function App() {
   const [curParts, setCurParts] = useState(false);
   const [isobars, setIsobars] = useState(true);
   const [dirArrows, setDirArrows] = useState(false);
-  const [showRoute, setShowRoute] = useState(true);
+  const [showRoute, setShowRoute] = useState(false);
   const [allTracks, setAllTracks] = useState(false);
   const [showFleet, setShowFleet] = useState(true);
   const [follow, setFollow] = useState(true);
@@ -393,7 +393,7 @@ export default function App() {
   useEffect(() => { if (mapReady && fleetAt.length && !didFit.current) { didFit.current = true; setTimeout(fitFleet, 300); } }, [mapReady, fleetAt.length]); // eslint-disable-line
   const hbNow = fleetAt.find((b) => b.hb);
   useEffect(() => { if (mode === 'hb' && follow && hbNow) mapRef.current?.flyTo(hbNow.lat, hbNow.lon, undefined); }, [mode, follow, hbNow?.t]); // eslint-disable-line
-  const setModeAndGo = (m: 'fleet' | 'hb') => { setMode(m); if (m === 'fleet') { setShowFleet(true); setTimeout(fitFleet, 50); } else { setSel(hb?.id ?? null); setShowRoute(true); goHb(); } };
+  const setModeAndGo = (m: 'fleet' | 'hb') => { setMode(m); if (m === 'fleet') { setShowFleet(true); setTimeout(fitFleet, 50); } else { setSel(hb?.id ?? null); goHb(); } };
 
   const pickBoat = (id: string) => { setSel(id); setDrawer('info'); };
   const pickFix = (idx: number) => { const j = journey[idx]; if (!j) return; setPlaying(false); setT(Date.parse(j.ts_utc) / 1000); setSel(hb?.id ?? null); setDrawer('info'); };
