@@ -167,11 +167,12 @@ export async function refreshNoaa(db: DatabaseSync, opts: { nowMs?: number; paus
   db.prepare(`DELETE FROM grid_noaa WHERE var != 'precip_fine' AND json_array_length(data) != ?`).run(NOAA_NPTS);
   db.prepare(`DELETE FROM grid_noaa WHERE var = 'precip_fine' AND json_array_length(data) != ?`).run(FINE_NPTS); // stored under an older (smaller) grid: drop, it can't be mixed
   const have = (db.prepare(`SELECT MAX(run_utc) r FROM grid_noaa`).get() as any)?.r as string | null;
+  const haveFine = (db.prepare(`SELECT MAX(run_utc) r FROM grid_noaa WHERE var='precip_fine'`).get() as any)?.r as string | null; // a run stored before the finer rain grid existed is fetched again once
   let hours = 0, run: string | null = have, upToDate = false, fatal = false;
 
   for (const cyc of cycles(nowMs)) {
     const runIso = cyc.toISOString();
-    if (have && have >= runIso) { upToDate = true; break; }
+    if (have && have >= runIso && haveFine && haveFine >= have) { upToDate = true; break; }
     const first = await x.dl(atmUrl(cyc, 0));
     if (!first) { problems.push(`GFS ${runIso}: not published yet`); continue; }
     try {
