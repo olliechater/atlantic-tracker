@@ -25,6 +25,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Python GRIB decoder for the NOAA weather source (optional)
+        run: pip install --break-system-packages eccodes numpy || echo "eccodes not installed: NOAA source will be skipped"
       - name: Build the web app (static mode)
         run: |
           npm ci --prefix web
