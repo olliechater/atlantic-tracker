@@ -430,6 +430,13 @@ export default function App() {
       setSatId(v.sat); setShowScalar(v.scalar); setLayerId(v.layer);
     }
   }, [future]);
+  /* One control for what the colour picture shows: nothing, the model (past analysis + forecast) or a satellite (observations, past and now only). */
+  const view: 'off' | 'model' | 'sat' = satId !== 'off' ? 'sat' : showScalar ? 'model' : 'off';
+  const lastSat = useRef<SatId>('goesir'); if (satId !== 'off') lastSat.current = satId;
+  const setView = (v: 'off' | 'model' | 'sat') => {
+    if (v === 'sat') { if (future) return; setShowScalar(false); setSatId(lastSat.current); }
+    else { setSatId('off'); setShowScalar(v === 'model'); }
+  };
   const [skipSplash, setSkipSplash] = useState(false);
   const pre = useSatPreload(satId, true);
   const firstLoad = useRef(true);
@@ -513,11 +520,24 @@ export default function App() {
 
       <section className={`wx ${drawer === 'wx' ? 'open' : ''}`}>
         <div className="wx-h">Weather</div>
-        <label className="row"><span>Colour layer</span>
-          <select value={layerId} onChange={(e) => setLayerId(e.target.value)}>{LAYERS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
-        </label>
+        <div className="row"><span>Colour view</span>
+          <div className="seg view" role="group" aria-label="Colour view">
+            <button className={view === 'off' ? 'on' : ''} onClick={() => setView('off')}>Off</button>
+            <button className={view === 'model' ? 'on' : ''} onClick={() => setView('model')}>Model</button>
+            <button className={view === 'sat' ? 'on' : ''} disabled={future} title={future ? 'Satellite has no forecast' : undefined} onClick={() => setView('sat')}>Satellite</button>
+          </div>
+        </div>
+        <div className="lnote view-note">{view === 'sat' ? 'Satellite shows observations only: past and now, no forecast. It replaces the model colour map.' : view === 'model' ? 'Model colour map: past analysis and forecast.' : 'No colour picture.'}{future && ' Satellite is unavailable in the future.'}</div>
+        {view === 'sat' ? (
+          <label className="row"><span>Satellite</span>
+            <select value={satId} onChange={(e) => setSatId(e.target.value as SatId)}>{SATS.map((l) => <option key={l.id} value={l.id}>{l.label} (past and now)</option>)}</select>
+          </label>
+        ) : (
+          <label className="row"><span>Model layer</span>
+            <select value={layerId} onChange={(e) => setLayerId(e.target.value)}>{LAYERS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
+          </label>
+        )}
         <div className="checks">
-          <label><input type="checkbox" checked={showScalar} onChange={(e) => { setShowScalar(e.target.checked); if (e.target.checked) setSatId('off'); }} /> Colour map</label>
           <label><input type="checkbox" checked={showNums} onChange={(e) => setShowNums(e.target.checked)} /> Values</label>
           <label><input type="checkbox" checked={windParts} onChange={(e) => setWindParts(e.target.checked)} /> Wind flow</label>
           <label><input type="checkbox" checked={curParts} onChange={(e) => setCurParts(e.target.checked)} /> Current flow</label>
@@ -529,11 +549,8 @@ export default function App() {
           <select value={wxSrc} onChange={(e) => switchSrc(e.target.value as 'om' | 'noaa')}><option value="noaa">NOAA GFS (wide map)</option><option value="om">Open-Meteo (race area)</option></select>
         </label>
         <div className="lnote">{wxSrc === 'noaa' ? 'NOAA GFS model forecast (latest run per hour), covering 36°S–76°N and 130°W–60°E. Not provided by NOAA here: ocean currents and rain probability.' : 'Open-Meteo model forecast (latest run per hour), covering 0–50°N and 84°W–0°.'}{meta && !meta.vars.includes(layer.v) ? ` ${layer.label} is not available from this source.` : ''}</div>
-        <label className="row"><span>Satellite</span>
-          <select value={satId} onChange={(e) => { const v = e.target.value as SatId; setSatId(v); if (v !== 'off') setShowScalar(false); }}><option value="off">Off</option>{SATS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
-        </label>
         {sat && <div className="lnote">{sat.kind === 'image' ? 'Stored copy of a NASA GIBS satellite observation' : 'Satellite observation (NASA GIBS)'}, image time {sat.iso}{sat.clamped ? ' UTC, newest available (imagery lags real time)' : ' UTC'}.{satStat && satStat.total > 0 ? ` Tiles ${satStat.ok}/${satStat.total} loaded${satStat.bad ? `, ${satStat.bad} failed` : ''}.` : ''}</div>}
-        <Legend layer={layer} />
+        {view !== 'sat' && <Legend layer={layer} />}
         <div className="wx-h">Warnings</div>
         <HazardsPanel />
         <div className="src">
@@ -574,7 +591,8 @@ export default function App() {
         })()}
         <TimeStrips tMin={tMin} tMax={tMax} tEff={tEff} nowS={nowS} pings={fixTimes}
           onPick={(t) => { setPlaying(false); setT(Math.min(Math.max(t, tMin), tMax)); }} />
-        {tEff > nowS && <div className="tl-note">Forecast: model weather. Boats stay at last report, never predicted.</div>}
+        {satId !== 'off' && !future && <div className="tl-note sat">Satellite shows observations up to now only. Slide into the shaded forecast and the map switches to the model.</div>}
+        {tEff > nowS && <div className="tl-note">Forecast: model weather.{savedView.current ? ' Satellite has no forecast, so the model colour map is showing.' : ''} Boats stay at last report, never predicted.</div>}
       </footer>
 
     </div>
@@ -660,7 +678,8 @@ function TimeStrips({ tMin, tMax, tEff, nowS, onPick }: { tMin: number; tMax: nu
         <SnapStrip bare gap={0} className="hours" n={nH} stride={12} sel={hIdx} onSel={(i) => { const hr = new Date((h0 + i * step + off) * 1000).getUTCHours(); if (i !== hIdx && hr % 4 === 0) haptic(); pick(h0 + i * step); }}
           render={(i) => {
             const a = h0 + i * step, dt = new Date((a + off) * 1000), hr = dt.getUTCHours(), big = hr % 4 === 0, now = nowS >= a && nowS < a + step;
-            return <><i className={`tk ${big ? 'big' : 'small'}${now ? ' isnow' : ''}`} />{big && <span className="tl">{String(hr).padStart(2, '0')}:00</span>}</>;
+            const fc = a >= nowS, first = fc && a - step < nowS;
+            return <>{fc && <i className={`fcbg${first ? ' first' : ''}`} />}{first && <span className="fclab">Forecast ▸</span>}<i className={`tk ${big ? 'big' : 'small'}${now ? ' isnow' : ''}`} />{big && <span className="tl">{String(hr).padStart(2, '0')}:00</span>}</>;
           }} />
         <div className="rmark" />
       </div>

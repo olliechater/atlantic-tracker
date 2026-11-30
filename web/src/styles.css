@@ -212,3 +212,12 @@ button:disabled { opacity: .4; cursor: default; }
 .playrow{display:flex;gap:8px;align-items:center}
 .circ.pb{width:46px;height:46px;font-size:18px}.circ.pb.fwd{background:var(--hb);border-color:var(--hb);color:#fff;width:52px;height:52px}
 .circ.pb.now{font-size:12px;font-weight:700;color:#eaa940}
+
+/* forecast part of the time ruler is shaded and labelled; satellite has nothing there */
+.ruler .tick{position:relative}
+.ruler .fcbg{position:absolute;inset:0;background:rgba(160,140,255,.13);pointer-events:none}
+.ruler .fcbg.first{border-left:1px solid rgba(201,182,255,.7)}
+.ruler .fclab{position:absolute;left:4px;top:2px;font-size:10px;font-weight:600;color:#c9b6ff;white-space:nowrap;pointer-events:none;letter-spacing:.02em}
+.seg.view button:disabled{opacity:.4;cursor:not-allowed}
+.view-note{margin-top:-2px}
+.tl-note.sat{color:#9fd3ff}
