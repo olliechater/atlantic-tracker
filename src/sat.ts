@@ -9,6 +9,8 @@ import path from 'node:path';
 
 export interface Box { west: number; south: number; east: number; north: number }
 export const BOX: Box = { west: -84, south: 0, east: 0, north: 50 };           // rain, sea temperature (coarse data)
+export const WIDE_CLOUD_BOX: Box = { west: -130, south: -36, east: 10, north: 66 }; // desktop: the GOES-East view of the Atlantic and Americas (it cannot see much past ~10E)
+export const WIDE_BOX: Box = { west: -130, south: -36, east: 60, north: 76 };   // desktop rain / sea temperature: same area as the NOAA weather grid
 export const CLOUD_BOX: Box = { west: -70, south: 6, east: -8, north: 36 };     // the race corridor, in higher detail
 const R = 6378137;
 const mx = (lon: number) => (lon * Math.PI / 180) * R;
@@ -18,10 +20,12 @@ export const sizeFor = (b: Box, width: number) => ({ w: width, h: Math.round(wid
 
 export interface SatLayerDef { box: Box; width: number; id: string; wms: string; label: string; ext: 'jpg' | 'png'; stepS: number; latencyS: number; transparent: boolean; minBytes: number }
 export const SAT_LAYERS: SatLayerDef[] = [
-  { id: 'ir2', box: CLOUD_BOX, width: 2000, wms: 'GOES-East_ABI_Band13_Clean_Infrared', label: 'Clouds, infrared (GOES-East)', ext: 'jpg', stepS: 3600, latencyS: 2 * 3600, transparent: false, minBytes: 30000 },
   { id: 'ir3', box: CLOUD_BOX, width: 3000, wms: 'GOES-East_ABI_Band13_Clean_Infrared', label: 'Clouds, infrared (GOES-East)', ext: 'jpg', stepS: 3600, latencyS: 2 * 3600, transparent: false, minBytes: 60000 },
   { id: 'imerg', box: BOX, width: 1100, wms: 'IMERG_Precipitation_Rate', label: 'Rain (NASA IMERG)', ext: 'png', stepS: 3600, latencyS: 26 * 3600, transparent: true, minBytes: 6000 },
   { id: 'sst', box: BOX, width: 1100, wms: 'GHRSST_L4_MUR_Sea_Surface_Temperature', label: 'Sea temperature (MUR)', ext: 'png', stepS: 86400, latencyS: 3 * 86400, transparent: true, minBytes: 20000 },
+  { id: 'ir4', box: WIDE_CLOUD_BOX, width: 2400, wms: 'GOES-East_ABI_Band13_Clean_Infrared', label: 'Clouds, infrared (GOES-East)', ext: 'jpg', stepS: 3600, latencyS: 2 * 3600, transparent: false, minBytes: 60000 },
+  { id: 'imerg2', box: WIDE_BOX, width: 2400, wms: 'IMERG_Precipitation_Rate', label: 'Rain (NASA IMERG)', ext: 'png', stepS: 3600, latencyS: 26 * 3600, transparent: true, minBytes: 6000 },
+  { id: 'sst3', box: WIDE_BOX, width: 2400, wms: 'GHRSST_L4_MUR_Sea_Surface_Temperature', label: 'Sea temperature (MUR)', ext: 'png', stepS: 86400, latencyS: 3 * 86400, transparent: true, minBytes: 40000 },
   { id: 'gc', box: CLOUD_BOX, width: 3000, wms: 'GOES-East_ABI_GeoColor', label: 'Clouds, true colour (GOES-East)', ext: 'jpg', stepS: 3600, latencyS: 2 * 3600, transparent: false, minBytes: 40000 },
   { id: 'sst2', box: BOX, width: 3000, wms: 'GHRSST_L4_MUR_Sea_Surface_Temperature', label: 'Sea temperature (MUR)', ext: 'png', stepS: 86400, latencyS: 3 * 86400, transparent: true, minBytes: 40000 },
 ];

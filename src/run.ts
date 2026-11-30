@@ -32,7 +32,7 @@ async function gridIfStale() {
     const pastDays = planPastDays(db);
     const r = await refreshGrid(db, undefined, { pastDays, pauseMs: pastDays > 2 ? 5000 : 3000 });
     console.log(`[${new Date().toISOString()}] weather grid: ${r.hours} hours stored`, r.problems.length ? r.problems : '');
-    try { initNoaaTables(db); const n = await refreshNoaa(db); console.log(`[${new Date().toISOString()}] NOAA GFS grid: ${n.hours} hours stored`, n.problems.length ? n.problems : ''); } catch (e: any) { console.log('NOAA grid failed:', e?.message ?? e); }
+    try { initNoaaTables(db); const first = (db.prepare(`SELECT MIN(ts_utc) t FROM fixes`).get() as any)?.t as string | undefined; const n = await refreshNoaa(db, { fromMs: first ? Date.parse(first) : Date.now() - 9 * 86400_000, maxBackfillHours: 120 }); console.log(`[${new Date().toISOString()}] NOAA GFS grid: ${n.hours} hours stored`, n.problems.length ? n.problems : ''); } catch (e: any) { console.log('NOAA grid failed:', e?.message ?? e); }
   } finally { db.close(); }
 }
 

@@ -134,8 +134,9 @@ async function exportSite(db: ReturnType<typeof openDb>) {
       console.log('weather grid:', r.hours, 'hours', r.problems.length ? r.problems : '');
     } catch (e: any) { console.error('weather grid failed:', e?.message ?? e); }
     try { // NOAA GFS (second source, no rate limit): failures never stop the site publishing
-      const r = await refreshNoaa(db2);
-      console.log('NOAA GFS grid:', r.hours, 'hours', r.run ?? '', r.problems.length ? r.problems : '');
+      const first = (db2.prepare(`SELECT MIN(ts_utc) t FROM fixes`).get() as any)?.t as string | undefined; // back-fill the weather history from the first tracker ping
+      const r = await refreshNoaa(db2, { fromMs: first ? Date.parse(first) : Date.now() - 9 * 86400_000, maxBackfillHours: 120 });
+      console.log('NOAA GFS grid:', r.hours, 'forecast hours,', r.backfilled, 'past hours back-filled', r.run ?? '', r.problems.length ? r.problems : '');
     } catch (e: any) { console.error('NOAA grid failed:', e?.message ?? e); }
     db2.close();
   }

@@ -96,65 +96,114 @@ export function convert(f: Record<string, (number | null)[]>) {
   return o;
 }
 
-/** Download the newest GFS (+wave) cycle not stored yet, decode it and store the hours it covers. */
-export async function refreshNoaa(db: DatabaseSync, opts: { nowMs?: number; pauseMs?: number; download?: Downloader; decode?: Decoder; hours?: number; tmpDir?: string } = {}) {
-  initNoaaTables(db);
+type LoadCtx = { dl: Downloader; decode: Decoder; pauseMs: number; tmpDir?: string; problems: string[] };
+
+/** Download + decode the given forecast hours (fh) of one cycle. Waves are optional (a missing wave file just leaves those layers empty). */
+async function loadHours(cyc: Date, fhs: number[], x: LoadCtx, firstAtm?: Uint8Array | null): Promise<Decoded> {
   const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
   const os = await import('node:os'), path = await import('node:path');
-  const dl = opts.download ?? defaultDownload, decode = opts.decode ?? pythonDecode, last = opts.hours ?? HOURS;
+  const dir = mkdtempSync(path.join(x.tmpDir ?? os.tmpdir(), 'gfs-'));
+  try {
+    const jobs: { kind: 'atm' | 'wave'; path: string; fh: number }[] = [];
+    let waves = true;
+    for (const fh of fhs) {
+      const a = fh === 0 && firstAtm ? firstAtm : await x.dl(atmUrl(cyc, fh));
+      if (!a) { x.problems.push(`atmos ${cyc.toISOString().slice(0, 13)}z f${fh} missing`); continue; }
+      const ap = path.join(dir, `a${fh}.grb`); writeFileSync(ap, a); jobs.push({ kind: 'atm', path: ap, fh });
+      if (waves) {
+        const w = await x.dl(waveUrl(cyc, fh));
+        if (w) { const wp = path.join(dir, `w${fh}.grb`); writeFileSync(wp, w); jobs.push({ kind: 'wave', path: wp, fh }); }
+        else if (fh === fhs[0]) { waves = false; x.problems.push(`waves ${cyc.toISOString().slice(0, 13)}z: not available`); }
+        else x.problems.push(`waves f${fh} missing`);
+      }
+      await sleep(x.pauseMs);
+    }
+    const decoded: Decoded = {};
+    for (let i = 0; i < jobs.length; i += 24) { // decode in slices to keep memory flat
+      const part = await x.decode(jobs.slice(i, i + 24));
+      for (const [fh, fields] of Object.entries(part)) Object.assign((decoded[fh] ??= {}), fields);
+    }
+    return decoded;
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+/** Convert + store decoded hours of a cycle. Returns how many hours were stored. */
+function storeHours(db: DatabaseSync, cyc: Date, decoded: Decoded, problems: string[]) {
+  const upsert = db.prepare(`INSERT OR REPLACE INTO grid_noaa VALUES (?,?,?,?)`);
+  const runIso = cyc.toISOString();
+  let hours = 0;
+  db.exec('BEGIN');
+  try {
+    for (const [fh, fields] of Object.entries(decoded)) {
+      const hour = new Date(cyc.getTime() + Number(fh) * 3600_000).toISOString().slice(0, 13) + ':00';
+      const conv = convert(fields);
+      if (!conv.wind_speed_kn) { problems.push(`f${fh}: no wind decoded`); continue; }
+      for (const [name, data] of Object.entries(conv)) if (data.some((x) => x !== null)) upsert.run(name, hour, runIso, JSON.stringify(data));
+      hours++;
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return hours;
+}
+
+/**
+ * Download the newest GFS (+wave) cycle not stored yet (all 0-120 h), then back-fill any past hour from `fromMs` that is
+ * still missing using the first six hours (f000-f005) of the cycle that started it: those are the model's own
+ * near-analysis hours, so the history is hourly, with each hour from the latest run that covered it.
+ * NOMADS keeps roughly the last 9-10 days, so older hours cannot be back-filled.
+ */
+export async function refreshNoaa(db: DatabaseSync, opts: { nowMs?: number; pauseMs?: number; download?: Downloader; decode?: Decoder; hours?: number; tmpDir?: string; fromMs?: number; maxBackfillHours?: number } = {}) {
+  initNoaaTables(db);
+  const nowMs = opts.nowMs ?? Date.now();
+  const x: LoadCtx = { dl: opts.download ?? defaultDownload, decode: opts.decode ?? pythonDecode, pauseMs: opts.pauseMs ?? 400, tmpDir: opts.tmpDir, problems: [] };
+  const problems = x.problems, last = opts.hours ?? HOURS;
   const log = db.prepare(`INSERT INTO grid_noaa_log (ran_utc, status, detail) VALUES (?,?,?)`);
   db.prepare(`DELETE FROM grid_noaa WHERE json_array_length(data) != ?`).run(NOAA_NPTS); // stored under an older (smaller) grid: drop, it can't be mixed
   const have = (db.prepare(`SELECT MAX(run_utc) r FROM grid_noaa`).get() as any)?.r as string | null;
-  const problems: string[] = [];
-  for (const cyc of cycles(opts.nowMs ?? Date.now())) {
+  let hours = 0, run: string | null = have, upToDate = false, fatal = false;
+
+  for (const cyc of cycles(nowMs)) {
     const runIso = cyc.toISOString();
-    if (have && have >= runIso) return { hours: 0, run: have, problems, upToDate: true };
-    const first = await dl(atmUrl(cyc, 0));
+    if (have && have >= runIso) { upToDate = true; break; }
+    const first = await x.dl(atmUrl(cyc, 0));
     if (!first) { problems.push(`GFS ${runIso}: not published yet`); continue; }
-    const dir = mkdtempSync(path.join(opts.tmpDir ?? os.tmpdir(), 'gfs-'));
     try {
-      const jobs: { kind: 'atm' | 'wave'; path: string; fh: number }[] = [];
-      let waves = true;
-      for (let fh = 0; fh <= last; fh++) {
-        const a = fh === 0 ? first : await dl(atmUrl(cyc, fh));
-        if (!a) { problems.push(`atmos f${fh} missing`); continue; }
-        const ap = path.join(dir, `a${fh}.grb`); writeFileSync(ap, a); jobs.push({ kind: 'atm', path: ap, fh });
-        if (waves) {
-          const w = await dl(waveUrl(cyc, fh));
-          if (w) { const wp = path.join(dir, `w${fh}.grb`); writeFileSync(wp, w); jobs.push({ kind: 'wave', path: wp, fh }); }
-          else if (fh === 0) { waves = false; problems.push('waves: not available for this cycle'); }
-          else problems.push(`waves f${fh} missing`);
-        }
-        await sleep(opts.pauseMs ?? 400);
-      }
-      const decoded: Decoded = {};
-      for (let i = 0; i < jobs.length; i += 24) { // decode in slices to keep memory flat
-        const part = await decode(jobs.slice(i, i + 24));
-        for (const [fh, fields] of Object.entries(part)) Object.assign((decoded[fh] ??= {}), fields);
-      }
-      const upsert = db.prepare(`INSERT OR REPLACE INTO grid_noaa VALUES (?,?,?,?)`);
-      let hours = 0;
-      db.exec('BEGIN');
-      try {
-        for (const [fh, fields] of Object.entries(decoded)) {
-          const hour = new Date(cyc.getTime() + Number(fh) * 3600_000).toISOString().slice(0, 13) + ':00';
-          const conv = convert(fields);
-          if (!conv.wind_speed_kn) { problems.push(`f${fh}: no wind decoded`); continue; }
-          for (const [name, data] of Object.entries(conv)) if (data.some((x) => x !== null)) upsert.run(name, hour, runIso, JSON.stringify(data));
-          hours++;
-        }
-        db.exec('COMMIT');
-      } catch (e) { db.exec('ROLLBACK'); throw e; }
+      const decoded = await loadHours(cyc, Array.from({ length: last + 1 }, (_, i) => i), x, first);
+      hours = storeHours(db, cyc, decoded, problems);
       if (!hours) { problems.push(`GFS ${runIso}: nothing decoded`); continue; }
-      log.run(runIso, problems.length ? 'partial' : 'ok', problems.join(' | ') || `${hours} hours from GFS ${runIso}`);
-      return { hours, run: runIso, problems, upToDate: false };
-    } catch (e: any) {
-      problems.push(`GFS ${runIso}: ${e?.message ?? e}`);
-      break; // a decode/tooling failure won't be fixed by an older cycle
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+      run = runIso;
+    } catch (e: any) { problems.push(`GFS ${runIso}: ${e?.message ?? e}`); fatal = true; }
+    break; // newest usable cycle handled (an older one would only add stale data)
   }
-  log.run(new Date().toISOString(), 'error', problems.join(' | '));
-  return { hours: 0, run: null as string | null, problems, upToDate: false };
+
+  let backfilled = 0;
+  if (!fatal && opts.fromMs) {
+    const HOUR = 3600_000, SIX = 6 * HOUR;
+    const stored = new Set((db.prepare(`SELECT DISTINCT hour_utc h FROM grid_noaa WHERE var='wind_speed_kn'`).all() as any[]).map((r) => r.h as string));
+    const byCycle = new Map<number, number[]>();
+    for (let t = Math.floor(opts.fromMs / HOUR) * HOUR; t <= nowMs; t += HOUR) {
+      if (stored.has(new Date(t).toISOString().slice(0, 13) + ':00')) continue;
+      const c = Math.floor(t / SIX) * SIX;
+      if (run && c >= Date.parse(run)) continue; // covered by the main run
+      (byCycle.get(c) ?? byCycle.set(c, []).get(c)!).push((t - c) / HOUR);
+    }
+    let budget = opts.maxBackfillHours ?? 96;
+    for (const c of [...byCycle.keys()].sort((a, b) => b - a)) { // newest first
+      if (budget <= 0) break;
+      const fhs = byCycle.get(c)!.slice(0, budget);
+      try {
+        const cyc = new Date(c);
+        const probe = await x.dl(atmUrl(cyc, fhs[0]));
+        if (!probe) { problems.push(`backfill ${cyc.toISOString().slice(0, 13)}z: no longer on NOMADS`); continue; }
+        const decoded = await loadHours(cyc, fhs, x, fhs[0] === 0 ? probe : null);
+        const n = storeHours(db, cyc, decoded, problems);
+        backfilled += n; budget -= fhs.length;
+      } catch (e: any) { problems.push(`backfill: ${e?.message ?? e}`); break; }
+    }
+  }
+  const detail = `${hours} forecast hours${upToDate ? ' (run already stored)' : ''}, ${backfilled} past hours back-filled`;
+  log.run(run ?? new Date().toISOString(), problems.length ? (hours || backfilled || upToDate ? 'partial' : 'error') : 'ok', problems.join(' | ') || detail);
+  return { hours, run, problems, upToDate, backfilled };
 }
 
 export function noaaMeta(db: DatabaseSync) {

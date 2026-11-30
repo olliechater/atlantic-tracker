@@ -122,9 +122,19 @@ export function useSat(id: SatId, tSec: number, nowSec: number) {
 
 /* ---------- Stored copies of the satellite imagery, hosted with the site (see src/sat.ts) ---------- */
 interface SatIdx { bbox: { west: number; south: number; east: number; north: number }; layers: Record<string, { label: string; ext: string; stepS: number; frames: string[]; bbox?: SatIdx['bbox'] }> }
-const STORED: Partial<Record<SatId, string>> = { goesir: 'ir3', goes: 'gc', imerg: 'imerg', sst: 'sst2' };
-const FALLBACK: Record<string, string> = { ir3: 'ir2', sst2: 'sst' }; // older, softer copy until the sharper layer has frames
-const layerFor = (id: SatId, idx: SatIdx | null) => { const s = STORED[id]; if (!s || !idx) return s; return idx.layers[s]?.frames.length ? s : (FALLBACK[s] && idx.layers[FALLBACK[s]]?.frames.length ? FALLBACK[s] : s); };
+/** Stored layers to try per satellite option, best first: desktop gets the wide-area pictures, phones the sharper race-corridor ones. */
+const wide = () => typeof window !== 'undefined' && window.innerWidth >= 900;
+const chain = (id: SatId): string[] => ({
+  goesir: wide() ? ['ir4', 'ir3'] : ['ir3'], goes: ['gc'],
+  imerg: wide() ? ['imerg2', 'imerg'] : ['imerg'], sst: wide() ? ['sst3', 'sst2', 'sst'] : ['sst2', 'sst'], off: [],
+} as Record<SatId, string[]>)[id];
+const STORED = { goesir: 1, goes: 1, imerg: 1, sst: 1 } as Partial<Record<SatId, 1>>;
+/** First layer in the chain that already has nearly as many pictures as the best one (so a half-built wide layer never leaves gaps). */
+const layerFor = (id: SatId, idx: SatIdx | null) => {
+  const c = chain(id); if (!idx) return c[0];
+  const n = (l: string) => idx.layers[l]?.frames.length ?? 0, best = Math.max(0, ...c.map(n));
+  return c.find((l) => n(l) > 0 && n(l) >= 0.8 * best) ?? c[0];
+};
 let idxP: Promise<SatIdx | null> | null = null;
 /* Copies that don't build their own satellite frames (e.g. the Mac/tunnel one) borrow the hosted site's stored frames. */
 const PAGES = 'https://olliechater.github.io/atlantic-tracker/';

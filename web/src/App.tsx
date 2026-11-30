@@ -517,7 +517,7 @@ export default function App() {
           <select value={layerId} onChange={(e) => setLayerId(e.target.value)}>{LAYERS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
         </label>
         <div className="checks">
-          <label><input type="checkbox" checked={showScalar} onChange={(e) => setShowScalar(e.target.checked)} /> Colour map</label>
+          <label><input type="checkbox" checked={showScalar} onChange={(e) => { setShowScalar(e.target.checked); if (e.target.checked) setSatId('off'); }} /> Colour map</label>
           <label><input type="checkbox" checked={showNums} onChange={(e) => setShowNums(e.target.checked)} /> Values</label>
           <label><input type="checkbox" checked={windParts} onChange={(e) => setWindParts(e.target.checked)} /> Wind flow</label>
           <label><input type="checkbox" checked={curParts} onChange={(e) => setCurParts(e.target.checked)} /> Current flow</label>
@@ -530,7 +530,7 @@ export default function App() {
         </label>
         <div className="lnote">{wxSrc === 'noaa' ? 'NOAA GFS model forecast (latest run per hour), covering 36°S–76°N and 130°W–60°E. Not provided by NOAA here: ocean currents and rain probability.' : 'Open-Meteo model forecast (latest run per hour), covering 0–50°N and 84°W–0°.'}{meta && !meta.vars.includes(layer.v) ? ` ${layer.label} is not available from this source.` : ''}</div>
         <label className="row"><span>Satellite</span>
-          <select value={satId} onChange={(e) => setSatId(e.target.value as SatId)}><option value="off">Off</option>{SATS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
+          <select value={satId} onChange={(e) => { const v = e.target.value as SatId; setSatId(v); if (v !== 'off') setShowScalar(false); }}><option value="off">Off</option>{SATS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
         </label>
         {sat && <div className="lnote">{sat.kind === 'image' ? 'Stored copy of a NASA GIBS satellite observation' : 'Satellite observation (NASA GIBS)'}, image time {sat.iso}{sat.clamped ? ' UTC, newest available (imagery lags real time)' : ' UTC'}.{satStat && satStat.total > 0 ? ` Tiles ${satStat.ok}/${satStat.total} loaded${satStat.bad ? `, ${satStat.bad} failed` : ''}.` : ''}</div>}
         <Legend layer={layer} />

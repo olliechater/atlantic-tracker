@@ -88,3 +88,24 @@ codes_write(h,open('/tmp/_t2.grb','wb'))`;
   const t2 = JSON.parse(readFileSync(out, 'utf8'))['3'].t2 as number[];
   assert.equal(t2.length, NOAA_NPTS); assert.equal(t2[0], 237.15); assert.equal(t2[NOAA_NPTS - 1], 349.15);
 });
+test('back-fills missing past hours hourly from f000-f005 of the cycle that started them, newest first, within a budget', async () => {
+  const db = new DatabaseSync(':memory:');
+  const asked: string[] = [];
+  const download = async (u: string) => { asked.push(u); return fakeGrib; };
+  const fromMs = Date.parse('2026-11-29T00:00:00Z');
+  const r = await refreshNoaa(db, { nowMs: NOW, pauseMs: 0, download, decode, hours: 2, fromMs, maxBackfillHours: 12 });
+  assert.equal(r.backfilled, 12); // budget: the 2 newest cycles (00z Nov 30 and 18z Nov 29)
+  assert.equal(noaaMeta(db).hours[0], '2026-11-29T18:00');
+  const r2 = await refreshNoaa(db, { nowMs: NOW, pauseMs: 0, download, decode, hours: 2, fromMs, maxBackfillHours: 100 });
+  assert.equal(r2.backfilled, 18); assert.ok(r2.upToDate);
+  const hs = noaaMeta(db).hours; assert.equal(hs[0], '2026-11-29T00:00');
+  for (let i = 1; i < hs.length; i++) assert.equal(Date.parse(hs[i] + ':00Z') - Date.parse(hs[i - 1] + ':00Z'), 3600_000, `no gap before ${hs[i]}`);
+  const r3 = await refreshNoaa(db, { nowMs: NOW, pauseMs: 0, download, decode, hours: 2, fromMs, maxBackfillHours: 100 });
+  assert.equal(r3.backfilled, 0);
+});
+test('a cycle that NOMADS no longer keeps is skipped, not fatal', async () => {
+  const db = new DatabaseSync(':memory:');
+  const download = async (u: string) => (u.includes('gfs.20261129') ? null : fakeGrib);
+  const r = await refreshNoaa(db, { nowMs: NOW, pauseMs: 0, download, decode, hours: 2, fromMs: Date.parse('2026-11-29T00:00:00Z'), maxBackfillHours: 100 });
+  assert.ok(r.problems.some((p) => p.includes('no longer on NOMADS')) && r.backfilled === 6);
+});
