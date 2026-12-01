@@ -177,7 +177,8 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
 
   useEffect(() => { const m = mapRef.current; if (!ready || !m) return;
     if (!p.scalar || !p.grid || !p.showScalar) { m.setLayoutProperty('overlay', 'visibility', 'none'); return; }
-    const { W, H } = scalarSize(p.grid, 8);
+    const ppd = p.grid.step <= 0.5 ? 4 : 8; // the fine rain lattice is drawn at one pixel per cell and smoothed by the GPU: 4x fewer pixels to paint per hour
+    const { W, H } = scalarSize(p.grid, ppd);
     let cv = ovCv.current;
     if (!cv || cv.width !== W || cv.height !== H) { // a different grid: a canvas source cannot be resized, so swap it in at the same place in the layer stack
       const layers = m.getStyle().layers, at = layers.findIndex((l) => l.id === 'overlay'), before = at >= 0 ? layers[at + 1]?.id : undefined;
@@ -187,7 +188,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       m.addSource('overlay', { type: 'canvas', canvas: cv, animate: false, coordinates: gridCorners(p.grid) } as any);
       m.addLayer({ id: 'overlay', type: 'raster', source: 'overlay', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-opacity': 1 } }, before);
     }
-    renderScalar(p.scalar, p.grid, p.layer.stops, 0.78, 8, cv);
+    renderScalar(p.scalar, p.grid, p.layer.stops, 0.78, ppd, cv);
     const cs = m.getSource('overlay') as any; cs.setCoordinates(gridCorners(p.grid));
     cs.play(); m.triggerRepaint(); m.once('render', () => cs.pause()); // upload the new pixels once
     m.setLayoutProperty('overlay', 'visibility', 'visible');
