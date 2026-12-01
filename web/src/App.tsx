@@ -469,7 +469,7 @@ export default function App() {
         <div className="sp-n">{pre.done} / {pre.total} pictures</div><button className="sp-skip" onClick={() => setSkipSplash(true)}>Skip</button></div>}
       <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet} selTrack={selTrackPts} hbTrack={hbTrack} allTracks={otherTracks}
         route={route} showRoute={showRoute} layer={layer} grid={fineRain ? fineRain.grid : g} scalar={fineRain ? fineRain.values : scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
-        pressure={gd?.pressure_hpa ?? null} showIsobars={isobars && gridAvailable} dirArrows={arrows}
+        pressure={gd?.pressure_hpa ?? null} pressureGrid={g} showIsobars={isobars && gridAvailable} dirArrows={arrows}
         windField={gridAvailable ? windField : null} currentField={gridAvailable ? currentField : null}
         onPickBoat={pickBoat} onPickFix={pickFix} onReady={() => setMapReady(true)} onSatStatus={setSatStat} onMapClick={() => { setSbOpen(false); setDrawer(null); }} />
 

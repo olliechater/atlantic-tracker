@@ -8,7 +8,7 @@ import { colorExpr, type LayerDef } from './colors';
 import { Particles, type Field } from './particles';
 import { bilinear, gridCorners, isolines, renderScalar, scalarSize } from './geo';
 const isoMemo = new WeakMap<object, any[]>(); // one pressure array per hour: replaying an hour never recomputes its lines
-const isoCached = (v: any, g: GridSpec) => { let r = isoMemo.get(v); if (!r) isoMemo.set(v, (r = isolines(v, g, 2))); return r; };
+const isoCached = (v: any, g: GridSpec) => { let r = isoMemo.get(v); if (!r) isoMemo.set(v, (r = isolines(v, g, 2, 4, [850, 1100]))); return r; };
 
 export interface FleetPt { id: string; name: string; lat: number; lon: number; t: number; stale: boolean; hb: boolean; sel: boolean }
 export interface RoutePt { idx: number; lat: number; lon: number; v: number | null; rot: number | null }
@@ -24,7 +24,7 @@ interface Props {
   route: RoutePt[]; showRoute: boolean; layer: LayerDef;
   grid: GridSpec | null; scalar: GridValues | null; showScalar: boolean; showNumbers: boolean;
   sat: { url: string; maxzoom: number; kind?: 'image'; bbox?: { west: number; south: number; east: number; north: number } } | null;
-  pressure: GridValues | null; showIsobars: boolean;
+  pressure: GridValues | null; pressureGrid: GridSpec | null; showIsobars: boolean; // pressure always comes on the 2 degree grid, even when the rain layer is drawn on the fine one
   dirArrows: { lat: number; lon: number; rot: number }[];
   windField: Field | null; currentField: Field | null;
   onPickBoat(id: string): void; onPickFix(idx: number): void; onReady(): void; onMapClick(): void; onSatStatus?(s: { ok: number; bad: number; total: number }): void;
@@ -248,8 +248,8 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
     return () => { m.off('render', update); };
   }, [ready, p.sat?.url]); // eslint-disable-line
   useEffect(() => { if (!ready) return;
-    src('isobars')?.setData(fc(p.showIsobars && p.pressure && p.grid ? isoCached(p.pressure, p.grid) : []) as any);
-  }, [ready, p.pressure, p.grid, p.showIsobars]);
+    src('isobars')?.setData(fc(p.showIsobars && p.pressure && p.pressureGrid ? isoCached(p.pressure, p.pressureGrid) : []) as any);
+  }, [ready, p.pressure, p.pressureGrid, p.showIsobars]);
   useEffect(() => { if (ready) partsWind.current?.setField(p.windField); }, [ready, p.windField]);
   useEffect(() => { if (ready) partsCur.current?.setField(p.currentField); }, [ready, p.currentField]);
 

@@ -97,12 +97,12 @@ export function currentUV(speed: GridValues, dir: GridValues) {
 }
 
 /** Upsample a grid with bilinear interpolation, then trace iso-lines (marching squares) joined into polylines. */
-export function isolines(values: GridValues, g: GridSpec, interval: number, up = 4) {
+export function isolines(values: GridValues, g: GridSpec, interval: number, up = 4, valid: [number, number] = [-Infinity, Infinity]) {
   const nlat = (g.nlat - 1) * up + 1, nlon = (g.nlon - 1) * up + 1, step = g.step / up;
   const f = new Float32Array(nlat * nlon);
   for (let i = 0; i < nlat; i++) for (let j = 0; j < nlon; j++) {
     const v = bilinear(values, g, g.latMin + i * step, g.lonMin + j * step);
-    f[i * nlon + j] = v == null ? NaN : v;
+    f[i * nlon + j] = v == null || v < valid[0] || v > valid[1] ? NaN : v; // out-of-range values (missing data stored as 0) would otherwise create hundreds of empty thresholds
   }
   let lo = Infinity, hi = -Infinity;
   for (let k = 0; k < f.length; k++) { const v = f[k]; if (v === v) { if (v < lo) lo = v; if (v > hi) hi = v; } }
