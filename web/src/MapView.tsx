@@ -7,6 +7,8 @@ import type { GridSpec, GridValues } from './api';
 import { colorExpr, type LayerDef } from './colors';
 import { Particles, type Field } from './particles';
 import { bilinear, gridCorners, isolines, renderScalar, scalarSize } from './geo';
+const isoMemo = new WeakMap<object, any[]>(); // one pressure array per hour: replaying an hour never recomputes its lines
+const isoCached = (v: any, g: GridSpec) => { let r = isoMemo.get(v); if (!r) isoMemo.set(v, (r = isolines(v, g, 2))); return r; };
 
 export interface FleetPt { id: string; name: string; lat: number; lon: number; t: number; stale: boolean; hb: boolean; sel: boolean }
 export interface RoutePt { idx: number; lat: number; lon: number; v: number | null; rot: number | null }
@@ -246,7 +248,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
     return () => { m.off('render', update); };
   }, [ready, p.sat?.url]); // eslint-disable-line
   useEffect(() => { if (!ready) return;
-    src('isobars')?.setData(fc(p.showIsobars && p.pressure && p.grid ? isolines(p.pressure, p.grid, 2) : []) as any);
+    src('isobars')?.setData(fc(p.showIsobars && p.pressure && p.grid ? isoCached(p.pressure, p.grid) : []) as any);
   }, [ready, p.pressure, p.grid, p.showIsobars]);
   useEffect(() => { if (ready) partsWind.current?.setField(p.windField); }, [ready, p.windField]);
   useEffect(() => { if (ready) partsCur.current?.setField(p.currentField); }, [ready, p.currentField]);

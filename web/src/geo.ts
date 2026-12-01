@@ -105,50 +105,42 @@ export function isolines(values: GridValues, g: GridSpec, interval: number, up =
     f[i * nlon + j] = v == null ? NaN : v;
   }
   let lo = Infinity, hi = -Infinity;
-  for (const v of f) if (!Number.isNaN(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  for (let k = 0; k < f.length; k++) { const v = f[k]; if (v === v) { if (v < lo) lo = v; if (v > hi) hi = v; } }
   const feats: any[] = [];
   if (!isFinite(lo)) return feats;
-  const pos = (i: number, j: number): [number, number] => [g.lonMin + j * step, g.latMin + i * step];
+  // Marching squares. A crossing is named by the grid edge it lies on (2 per node: 0 = to the east, 1 = to the north),
+  // so neighbouring cells join up exactly, with no string keys or per-cell objects.
+  const nE = nlat * nlon * 2, n0 = new Int32Array(nE), n1 = new Int32Array(nE), seen = new Uint8Array(nE);
+  const H = (i: number, j: number) => (i * nlon + j) * 2, V = (i: number, j: number) => (i * nlon + j) * 2 + 1;
+  const T = [[], [3, 0], [0, 1], [3, 1], [1, 2], [3, 0, 1, 2], [0, 2], [3, 2], [2, 3], [0, 2], [0, 1, 2, 3], [1, 2], [1, 3], [0, 1], [3, 0], []];
+  const link = (a: number, b: number) => { if (n0[a] < 0) n0[a] = b; else n1[a] = b; if (n0[b] < 0) n0[b] = a; else n1[b] = a; };
   for (let th = Math.ceil(lo / interval) * interval; th <= hi; th += interval) {
-    const segs: [[number, number], [number, number]][] = [];
-    const at = (i: number, j: number) => f[i * nlon + j];
-    const interp = (a: [number, number], va: number, b: [number, number], vb: number): [number, number] => {
-      const t = (th - va) / (vb - va); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-    };
+    n0.fill(-1); n1.fill(-1); seen.fill(0);
     for (let i = 0; i < nlat - 1; i++) for (let j = 0; j < nlon - 1; j++) {
-      const v0 = at(i, j), v1 = at(i, j + 1), v2 = at(i + 1, j + 1), v3 = at(i + 1, j);
-      if (Number.isNaN(v0 + v1 + v2 + v3)) continue;
-      const p0 = pos(i, j), p1 = pos(i, j + 1), p2 = pos(i + 1, j + 1), p3 = pos(i + 1, j);
+      const q = i * nlon + j, v0 = f[q], v1 = f[q + 1], v2 = f[q + nlon + 1], v3 = f[q + nlon];
+      if (v0 !== v0 || v1 !== v1 || v2 !== v2 || v3 !== v3) continue;
       const c = (v0 >= th ? 1 : 0) | (v1 >= th ? 2 : 0) | (v2 >= th ? 4 : 0) | (v3 >= th ? 8 : 0);
       if (c === 0 || c === 15) continue;
-      const e = [() => interp(p0, v0, p1, v1), () => interp(p1, v1, p2, v2), () => interp(p3, v3, p2, v2), () => interp(p0, v0, p3, v3)];
-      // edges: 0 top(p0-p1) 1 right(p1-p2) 2 bottom(p3-p2) 3 left(p0-p3)
-      const tbl: Record<number, number[][]> = {
-        1: [[3, 0]], 2: [[0, 1]], 3: [[3, 1]], 4: [[1, 2]], 5: [[3, 0], [1, 2]], 6: [[0, 2]], 7: [[3, 2]],
-        8: [[2, 3]], 9: [[0, 2]], 10: [[0, 1], [2, 3]], 11: [[1, 2]], 12: [[1, 3]], 13: [[0, 1]], 14: [[3, 0]],
-      };
-      for (const [a, b] of tbl[c]) segs.push([e[a](), e[b]()]);
+      const ed = [H(i, j), V(i, j + 1), H(i + 1, j), V(i, j)], t = T[c]; // top, right, bottom, left
+      for (let k = 0; k < t.length; k += 2) link(ed[t[k]], ed[t[k + 1]]);
     }
-    // join segments into polylines by endpoint
-    const key = (p: [number, number]) => `${Math.round(p[0] * 1e4)},${Math.round(p[1] * 1e4)}`;
-    const ends = new Map<string, number[]>();
-    segs.forEach((s, k) => { for (const p of s) { const kk = key(p); (ends.get(kk) ?? ends.set(kk, []).get(kk)!).push(k); } });
-    const used = new Uint8Array(segs.length);
-    for (let k = 0; k < segs.length; k++) {
-      if (used[k]) continue; used[k] = 1;
-      const line = [segs[k][0], segs[k][1]];
-      for (const dir of [1, 0]) {
-        for (;;) {
-          const tip = dir ? line[line.length - 1] : line[0];
-          const nxt = (ends.get(key(tip)) ?? []).find((q) => !used[q]);
-          if (nxt === undefined) break;
-          used[nxt] = 1;
-          const [a, b] = segs[nxt]; const nextPt = key(a) === key(tip) ? b : a;
-          if (dir) line.push(nextPt); else line.unshift(nextPt);
-        }
+    const pt = (e: number): [number, number] => {
+      const idx = e >> 1, i = (idx / nlon) | 0, j = idx - i * nlon, va = f[idx];
+      if (e & 1) { const vb = f[idx + nlon]; return [g.lonMin + j * step, g.latMin + (i + (th - va) / (vb - va)) * step]; }
+      const vb = f[idx + 1]; return [g.lonMin + (j + (th - va) / (vb - va)) * step, g.latMin + i * step];
+    };
+    const walk = (start: number) => { // follow a line from one end, marking edges as used
+      const line: [number, number][] = []; let prev = -1, cur = start;
+      while (cur >= 0 && !seen[cur]) {
+        seen[cur] = 1; line.push(pt(cur));
+        const a = n0[cur], b = n1[cur]; const nx = a >= 0 && a !== prev && !seen[a] ? a : b >= 0 && b !== prev && !seen[b] ? b : -1;
+        prev = cur; cur = nx;
       }
-      if (line.length >= 6) feats.push({ type: 'Feature', properties: { hpa: Math.round(th), major: Math.round(th) % (interval * 2) === 0 ? 1 : 0 }, geometry: { type: 'LineString', coordinates: line } });
-    }
+      return line;
+    };
+    const emit = (line: [number, number][]) => { if (line.length >= 6) feats.push({ type: 'Feature', properties: { hpa: Math.round(th), major: Math.round(th) % (interval * 2) === 0 ? 1 : 0 }, geometry: { type: 'LineString', coordinates: line } }); };
+    for (let e = 0; e < nE; e++) if (!seen[e] && n0[e] >= 0 && n1[e] < 0) emit(walk(e)); // open lines start at a loose end
+    for (let e = 0; e < nE; e++) if (!seen[e] && n0[e] >= 0) emit(walk(e)); // what remains is closed loops
   }
   return feats;
 }
