@@ -57,7 +57,7 @@ export default function App() {
   const [nowS, setNowS] = useState(() => Math.floor(Date.now() / 1000));
   const [T, setT] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [rate, setRate] = useState(1);
+  const [rate, setRate] = useState(4);
   const [buffering, setBuffering] = useState(false);
   const gran = 1 as 1 | 4; // the ruler steps hour by hour; "now" is the current hour
   const [wxErr, setWxErr] = useState(false);
