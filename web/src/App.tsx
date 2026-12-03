@@ -80,13 +80,13 @@ export default function App() {
   const [satStat, setSatStat] = useState<{ ok: number; bad: number; total: number } | null>(null);
   const [sbOpen, setSbOpen] = useState(true); // desktop: boat list shown
   const [satId, setSatId] = useState<SatId>('goesir');
-  const [windParts, setWindParts] = useState(true);
+  const [windParts, setWindParts] = useState(false);
   const [curParts, setCurParts] = useState(false);
   const [isobars, setIsobars] = useState(true);
   const [dirArrows, setDirArrows] = useState(false);
   const [showRoute, setShowRoute] = useState(false);
   const [allTracks, setAllTracks] = useState(false);
-  const [showFleet, setShowFleet] = useState(true);
+  const [showFleet, setShowFleet] = useState(false);
   const [follow, setFollow] = useState(true);
   const layer = layerById(layerId);
 
