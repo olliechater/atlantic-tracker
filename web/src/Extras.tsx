@@ -212,7 +212,7 @@ export function useFineRain(meta: GridMeta | null, hour: string, enabled: boolea
     } catch { c.set(h, null); return null; }
   }, [fine]);
   useEffect(() => {
-    if (!enabled || !fine || !fine.hours.includes(hour)) { setCur(null); return; }
+    if (!enabled || !fine || !fine.hours.includes(hour)) { setCur(null); return; } // (an hour that is merely loading keeps the previous picture: see the return below)
     let cancelled = false;
     (async () => {
       const raw = await load(hour);
@@ -222,9 +222,13 @@ export function useFineRain(meta: GridMeta | null, hour: string, enabled: boolea
       const hrs = fine.hours, at = hrs.indexOf(hour);
       const order: string[] = [];
       for (let d = 1; d < hrs.length; d++) { if (at + d < hrs.length) order.push(hrs[at + d]); if (at - d >= 0) order.push(hrs[at - d]); }
-      for (let i = 0; i < Math.min(order.length, 70) && !cancelled; i += 3) await Promise.all(order.slice(i, i + 3).map(load));
+      for (let i = 0; i < Math.min(order.length, 70) && !cancelled; i += 6) await Promise.all(order.slice(i, i + 6).map(load));
     })();
     return () => { cancelled = true; };
   }, [enabled, hour, key, load]); // eslint-disable-line
-  return enabled && fine && cur ? { grid: fine as GridSpec, values: cur.values as unknown as (number | null)[] } : null;
+  // While the sharp picture for this hour is still loading, keep showing the nearest one already loaded (within 3 h) or nothing,
+  // never the coarse 2 degree blocks: they are only used for hours that have no sharp rain at all.
+  if (!(enabled && fine && fine.hours.includes(hour))) return null;
+  const near = cur && Math.abs(fine.hours.indexOf(cur.hour) - fine.hours.indexOf(hour)) <= 3 ? cur : null;
+  return { grid: fine as GridSpec, values: (near ? near.values : null) as unknown as (number | null)[] };
 }
