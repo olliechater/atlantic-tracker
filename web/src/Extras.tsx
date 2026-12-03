@@ -123,7 +123,7 @@ export function useSat(id: SatId, tSec: number, nowSec: number) {
 /* ---------- Stored copies of the satellite imagery, hosted with the site (see src/sat.ts) ---------- */
 interface SatIdx { bbox: { west: number; south: number; east: number; north: number }; layers: Record<string, { label: string; ext: string; stepS: number; frames: string[]; bbox?: SatIdx['bbox'] }> }
 /** Stored layers to try per satellite option, best first: desktop gets the wide-area pictures, phones the sharper race-corridor ones. */
-const wide = () => typeof window !== 'undefined' && window.innerWidth >= 900;
+const wide = () => true; // phones use the same wide pictures as the desktop (they just take longer to load)
 const chain = (id: SatId): string[] => ({
   goesir: wide() ? ['ir4', 'ir3'] : ['ir3'], goes: ['gc'],
   imerg: wide() ? ['imerg2', 'imerg'] : ['imerg'], sst: wide() ? ['sst3', 'sst2', 'sst'] : ['sst2', 'sst'], off: [],

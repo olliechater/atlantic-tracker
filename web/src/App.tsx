@@ -16,7 +16,6 @@ function haptic() {
     document.head.appendChild(l); l.click(); document.head.removeChild(l);
   } catch { /* no haptics here */ }
 }
-const isTouch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
 
 /** All times are shown in the viewer's own timezone (device setting); data stays UTC underneath. */
 const fmtLocal = (s: number, tz = true) => new Date(s * 1000).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', ...(tz ? { timeZoneName: 'short' as const } : {}) });
@@ -371,13 +370,13 @@ export default function App() {
     const s = gd?.wind_speed_kn, d = gd?.wind_dir_deg;
     if (!windParts || !g || !s || !d) return null;
     const { u, v } = windUV(s, d);
-    return { u, v, grid: g, stops: layerById('wind').stops, pxPerFrame: 0.1, count: isTouch ? 1400 : 3200, hist: 10, width: 1.2 };
+    return { u, v, grid: g, stops: layerById('wind').stops, pxPerFrame: 0.1, count: 3200, hist: 10, width: 1.2 };
   }, [gd?.wind_speed_kn, gd?.wind_dir_deg, windParts, g]);
   const currentField = useMemo(() => {
     const s = gd?.current_speed_kn, d = gd?.current_dir_deg;
     if (!curParts || !g || !s || !d) return null;
     const { u, v } = currentUV(s, d);
-    return { u, v, grid: g, stops: layerById('current').stops, pxPerFrame: 1.4, count: isTouch ? 1000 : 2200, hist: 12, width: 1.5 };
+    return { u, v, grid: g, stops: layerById('current').stops, pxPerFrame: 1.4, count: 2200, hist: 12, width: 1.5 };
   }, [gd?.current_speed_kn, gd?.current_dir_deg, curParts, g]);
   const arrows = useMemo(() => {
     if (!dirArrows || !layer.dir || !g || !gd?.[layer.dir] || !scalar) return [];
