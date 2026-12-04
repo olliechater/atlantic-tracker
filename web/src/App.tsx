@@ -607,7 +607,7 @@ const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** Horizontal picker: swipe/scroll and the cell that settles in the centre is selected (tap also works). */
 function SnapStrip({ n, stride, sel, onSel, render, className, gap = 6, bare }: { gap?: number; bare?: boolean; n: number; stride: number; sel: number; onSel(i: number): void; render(i: number): React.ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const user = useRef(false), prog = useRef(false), tmr = useRef<number>(0), selRef = useRef(sel);
+  const user = useRef(false), prog = useRef(false), tmr = useRef<number>(0), progT = useRef<number>(0), selRef = useRef(sel);
   selRef.current = sel;
   const [pad, setPad] = useState(0);
   useLayoutEffect(() => {
@@ -619,8 +619,11 @@ function SnapStrip({ n, stride, sel, onSel, render, className, gap = 6, bare }: 
     const el = ref.current; if (!el || user.current) return;
     const target = sel * stride;
     if (Math.abs(el.scrollLeft - target) > 1) {
-      prog.current = true; el.scrollTo({ left: target, behavior: 'auto' });
-      window.setTimeout(() => { prog.current = false; }, 120);
+      // a tap on a date or time, the Now button, or any other long jump slides there; one-step changes (replay) stay instant
+      const slide = Math.abs(el.scrollLeft - target) > stride * 2.5;
+      prog.current = true; el.scrollTo({ left: target, behavior: slide ? 'smooth' : 'auto' });
+      window.clearTimeout(progT.current);
+      progT.current = window.setTimeout(() => { prog.current = false; }, slide ? Math.min(900, 250 + Math.abs(el.scrollLeft - target) * 0.35) : 120);
     }
   }, [sel, stride, pad, n]);
   const onScroll = () => {
