@@ -26,7 +26,7 @@ export const SAT_LAYERS: SatLayerDef[] = [
   { id: 'ir4', box: WIDE_CLOUD_BOX, width: 2400, wms: 'GOES-East_ABI_Band13_Clean_Infrared', label: 'Clouds, infrared (GOES-East)', ext: 'jpg', stepS: 3600, latencyS: 2 * 3600, transparent: false, minBytes: 60000 },
   { id: 'imerg2', box: WIDE_BOX, width: 2400, wms: 'IMERG_Precipitation_Rate', label: 'Rain (NASA IMERG)', ext: 'png', stepS: 3600, latencyS: 26 * 3600, transparent: true, minBytes: 6000 },
   { id: 'sst3', box: WIDE_BOX, width: 2400, wms: 'GHRSST_L4_MUR_Sea_Surface_Temperature', label: 'Sea temperature (MUR)', ext: 'png', stepS: 86400, latencyS: 3 * 86400, transparent: true, minBytes: 40000 },
-  { id: 'gc', box: CLOUD_BOX, width: 3000, wms: 'GOES-East_ABI_GeoColor', label: 'Clouds, true colour (GOES-East)', ext: 'jpg', stepS: 3600, latencyS: 2 * 3600, transparent: false, minBytes: 40000 },
+  { id: 'gc2', box: WIDE_CLOUD_BOX, width: 2400, wms: 'GOES-East_ABI_GeoColor', label: 'Clouds, true colour (GOES-East)', ext: 'jpg', stepS: 3600, latencyS: 2 * 3600, transparent: false, minBytes: 60000 },
   { id: 'sst2', box: BOX, width: 3000, wms: 'GHRSST_L4_MUR_Sea_Surface_Temperature', label: 'Sea temperature (MUR)', ext: 'png', stepS: 86400, latencyS: 3 * 86400, transparent: true, minBytes: 40000 },
 ];
 
