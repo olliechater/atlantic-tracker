@@ -861,7 +861,8 @@ function AnalysisPanel({ hideHead, tracks, profiles, reference, masterId, tEff, 
   const bc = prof ? prof.c.map((v, j) => (v != null && prof.t[j] != null && prof.t[j]! <= tEff ? v : null)) : [];
   const all: number[] = reference ? [...reference.minC, ...reference.maxC, ...bc.filter((v): v is number => v != null)] : [];
   const ext = Math.max(20, ...all.map((v) => Math.abs(v))) * 1.1;
-  const X = (j: number) => pad + (j / (GRID - 1)) * (W - 2 * pad), Y = (v: number) => H / 2 - (v / ext) * (H / 2 - pad);
+  const X = (j: number) => pad + (1 - j / (GRID - 1)) * (W - 2 * pad), // east (Las Palmas) on the right, west (Rodney Bay) on the left, like the map
+     Y = (v: number) => H / 2 - (v / ext) * (H / 2 - pad);
   const line = (a: (number | null)[]) => { let d = '', pen = false; a.forEach((v, j) => { if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${X(j).toFixed(1)},${Y(v).toFixed(1)}`; pen = true; }); return d; };
   return (
     <>
@@ -889,7 +890,7 @@ function AnalysisPanel({ hideHead, tracks, profiles, reference, masterId, tEff, 
                 <path d={line(reference.fastest.c)} fill="none" stroke="#4ade80" strokeWidth="1.5" />
                 <path d={line(reference.avgC)} fill="none" stroke="#fff" strokeWidth="1.5" strokeDasharray="4 3" />
                 <path d={line(bc)} fill="none" stroke="#ffb300" strokeWidth="2" />
-                <text x={pad + 2} y={12} className="ct">north</text><text x={pad + 2} y={H - 4} className="ct">south</text><text x={W - pad} y={H - 4} textAnchor="end" className="ct">Rodney Bay</text>
+                <text x={W - pad - 2} y={12} textAnchor="end" className="ct">north</text><text x={W - pad - 2} y={H - 4} textAnchor="end" className="ct">south</text><text x={pad + 2} y={H / 2 - 4} className="ct">← Rodney Bay</text><text x={W - pad - 2} y={H / 2 - 4} textAnchor="end" className="ct">Las Palmas</text>
               </svg>
               <div className="chartkey"><span style={{ color: '#ffb300' }}>━ {boat.name}</span><span>┅ average</span><span style={{ color: '#4ade80' }}>━ fastest</span></div>
               <DevBlock title="Against the average path" d={dAvg} />

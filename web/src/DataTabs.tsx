@@ -12,12 +12,12 @@ const f1 = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ?
 const dur = (s: number) => { const h = Math.round(s / 3600); return h >= 48 ? `${Math.floor(h / 24)} d ${h % 24} h` : `${h} h`; };
 
 interface S { id: string; label: string; color: string; y: (number | null)[]; w?: number; dash?: string; op?: number }
-function Chart({ xs, series, xFmt, yFmt = (v: number) => String(Math.round(v)), now, yRev, h = 150, yMin, bars }: { xs: number[]; series: S[]; xFmt: (x: number) => string; yFmt?: (v: number) => string; now?: number; yRev?: boolean; h?: number; yMin?: number; bars?: boolean }) {
+function Chart({ xs, series, xFmt, yFmt = (v: number) => String(Math.round(v)), now, yRev, h = 150, yMin, bars, xRev }: { xRev?: boolean; xs: number[]; series: S[]; xFmt: (x: number) => string; yFmt?: (v: number) => string; now?: number; yRev?: boolean; h?: number; yMin?: number; bars?: boolean }) {
   const W = 360, L = 34, Rr = 8, T = 8, B = 18;
   const vals = series.flatMap((s) => s.y).filter((v): v is number => v != null && Number.isFinite(v));
   if (!xs.length || !vals.length) return <div className="note">Nothing to plot yet.</div>;
   let lo = yMin ?? Math.min(...vals), hi = Math.max(...vals); if (hi - lo < 1e-6) hi = lo + 1;
-  const x0 = xs[0], x1 = xs[xs.length - 1] || x0 + 1, X = (x: number) => L + ((x - x0) / (x1 - x0 || 1)) * (W - L - Rr);
+  const x0 = xs[0], x1 = xs[xs.length - 1] || x0 + 1, X = (x: number) => { const f = (x - x0) / (x1 - x0 || 1); return L + (xRev ? 1 - f : f) * (W - L - Rr); };
   const Y = (v: number) => { const f = (v - lo) / (hi - lo); return T + (yRev ? f : 1 - f) * (h - T - B); };
   const path = (s: S) => { let d = '', pen = false; s.y.forEach((v, i) => { if (v == null || !Number.isFinite(v)) { pen = false; return; } d += `${pen ? 'L' : 'M'}${X(xs[i]).toFixed(1)},${Y(v).toFixed(1)}`; pen = true; }); return d; };
   const yt = [0, 1, 2, 3].map((k) => lo + ((hi - lo) * k) / 3), xt = [0, 1, 2, 3].map((k) => x0 + ((x1 - x0) * k) / 3);
@@ -25,7 +25,7 @@ function Chart({ xs, series, xFmt, yFmt = (v: number) => String(Math.round(v)), 
   return (
     <svg className="anachart" viewBox={`0 0 ${W} ${h}`}>
       {yt.map((v, i) => <g key={i}><line x1={L} x2={W - Rr} y1={Y(v)} y2={Y(v)} stroke="rgba(255,255,255,.08)" /><text x={L - 3} y={Y(v) + 3} textAnchor="end" className="ct">{yFmt(v)}</text></g>)}
-      {xt.map((x, i) => <text key={i} x={X(x)} y={h - 4} textAnchor={i === 0 ? 'start' : i === 3 ? 'end' : 'middle'} className="ct">{xFmt(x)}</text>)}
+      {xt.map((x, i) => <text key={i} x={X(x)} y={h - 4} textAnchor={(xRev ? 3 - i : i) === 0 ? 'start' : (xRev ? 3 - i : i) === 3 ? 'end' : 'middle'} className="ct">{xFmt(x)}</text>)}
       {now != null && now >= x0 && now <= x1 && <line x1={X(now)} x2={X(now)} y1={T} y2={h - B} stroke="#fff" strokeOpacity=".5" strokeDasharray="3 3" />}
       {bars ? series.map((s, si) => s.y.map((v, i) => (v == null ? null : <rect key={`${si}-${i}`} x={X(xs[i]) + si * bw - (series.length * bw) / 2} y={Y(v)} width={bw} height={Math.max(0, Y(lo) - Y(v))} fill={s.color} opacity={s.op ?? 0.9} />)))
         : series.map((s) => <path key={s.id} d={path(s)} fill="none" stroke={s.color} strokeWidth={s.w ?? 1.5} strokeDasharray={s.dash} opacity={s.op ?? 1} strokeLinejoin="round" />)}
@@ -129,7 +129,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, exclCV, masterI
       const series: S[] = [...el.filter((t) => lat.of.has(t.id) && !chartIds.includes(t.id)).map((t) => ({ id: t.id, label: t.name, color: G.find((g) => g[0] === lat.of.get(t.id))![2], y: line(t.id), w: 1, op: 0.35 })), ...chartIds.map((id) => ({ id, label: names.get(id)!, color: col(id), y: line(id), w: 2.5 }))];
       return <>
         <div className="note">Distance north or south of the straight course (nm) along the way. Boats are grouped by their average from 10 to 80% of the course, with 40 nm either side counted as direct.</div>
-        <Chart xs={xs} series={series} xFmt={(x) => `${Math.round(x * 100)}%`} yFmt={(v) => `${v > 0 ? '+' : ''}${Math.round(v)}`} h={170} />
+        <Chart xs={xs} series={series} xFmt={(x) => (x === 0 ? 'Las Palmas' : x === 1 ? 'Rodney Bay' : `${Math.round(x * 100)}%`)} yFmt={(v) => `${v > 0 ? '+' : ''}${Math.round(v)}`} h={170} xRev />
         <Key items={G.map((g) => ({ label: g[1], color: g[2] }))} />
         <Tbl head={['Route', 'Boats', 'Finished', 'Avg time', 'Best']} rows={G.map(([k, l]) => { const d = lat.g[k].durs; return [l, lat.g[k].n, d.length, d.length ? dur(mean(d)) : '–', d.length ? dur(Math.min(...d)) : '–']; })} />
         <div className="note">Boats need to be 30% of the way before they are grouped. Finish times only count boats that have arrived by the timeline time.</div>
