@@ -166,7 +166,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
   const src = (id: string) => mapRef.current?.getSource(id) as maplibregl.GeoJSONSource | undefined;
 
   useEffect(() => { if (!ready) return;
-    src('fleet')?.setData(fc(p.showFleet ? p.fleet.map((b) => pt(b.lon, b.lat, { id: b.id, name: b.name, stale: b.stale ? 1 : 0, hb: b.hb ? 1 : 0, sel: b.sel ? 1 : 0, hdg: b.hdg })) : p.fleet.filter((b) => b.hb || b.sel).map((b) => pt(b.lon, b.lat, { id: b.id, name: b.name, stale: b.stale ? 1 : 0, hb: b.hb ? 1 : 0, sel: b.sel ? 1 : 0, hdg: b.hdg }))) as any);
+    src('fleet')?.setData(fc(p.fleet.map((b) => pt(b.lon, b.lat, { id: b.id, name: b.name, stale: b.stale ? 1 : 0, hb: b.hb ? 1 : 0, sel: b.sel ? 1 : 0, hdg: b.hdg }))) as any);
   }, [ready, p.fleet, p.showFleet]);
   useEffect(() => { if (!ready) return; src('seltrack')?.setData(fc(p.selTrack.length > 1 ? [line(p.selTrack.map(([la, lo]) => [lo, la]))] : []) as any); }, [ready, p.selTrack]);
   useEffect(() => { if (!ready) return; src('hbtrack')?.setData(fc(p.hbTrack.length > 1 ? [line(p.hbTrack.map(([la, lo]) => [lo, la]))] : []) as any); }, [ready, p.hbTrack]);
