@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { api, wxSource, type GridMeta, type GridValues, type Journey, type Status, type Track } from './api';
+import { api, wxSource, type GridMeta, type GridValues, type Journey, type RouteWx, type Status, type Track } from './api';
 import { LAYERS, layerById, colorCss, type LayerDef } from './colors';
 import { SATS, satFor, useSatAny, useSatPreload, useFineRain, ModelCompare, HazardsPanel, type SatId } from './Extras';
 import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
@@ -238,34 +238,45 @@ export default function App() {
     return out;
   }, [journey, jIdx, layer]);
 
-  // Route weather painted along Hummingbird's line: one colour per report, stepping with a short blend halfway between reports.
-  const hbGrad = useMemo<{ p: number; c: string }[] | null>(() => {
-    if (!showRoute || !hb) return null;
-    const i = lastAtOrBefore(hb.pts, tEff); if (i < 1) return null;
+  // Route weather painted along a boat's line: one colour per report, stepping with a short blend halfway between reports.
+  const gradFor = (pts: [number, number, number][], tmax: number, reps0: { t: number; v: number | null }[]): { p: number; c: string }[] | null => {
+    const i = lastAtOrBefore(pts, tmax); if (i < 1 || !reps0.length) return null;
     const my = (la: number) => Math.log(Math.tan(Math.PI / 4 + (la * Math.PI) / 360));
     const d = [0];
-    for (let k = 1; k <= i; k++) d.push(d[k - 1] + Math.hypot(((hb.pts[k][2] - hb.pts[k - 1][2]) * Math.PI) / 180, my(hb.pts[k][1]) - my(hb.pts[k - 1][1])));
-    const total = d[i]; if (!(total > 0) || jIdx < 0) return null;
-    const pts = hb.pts.slice(0, i + 1);
+    for (let k = 1; k <= i; k++) d.push(d[k - 1] + Math.hypot(((pts[k][2] - pts[k - 1][2]) * Math.PI) / 180, my(pts[k][1]) - my(pts[k - 1][1])));
+    const total = d[i]; if (!(total > 0)) return null;
+    const head = pts.slice(0, i + 1);
     const reps: { p: number; c: string }[] = [];
-    for (let j = 0; j <= jIdx; j++) {
-      const k = Math.max(0, lastAtOrBefore(pts, Date.parse(journey[j].ts_utc) / 1000));
-      const v = journey[j].weather?.[layer.v]; const pr = d[k] / total;
-      const c = v == null ? 'rgb(138,152,165)' : colorCss(layer.stops, v);
+    for (const r of reps0) {
+      const k = Math.max(0, lastAtOrBefore(head, r.t)); const pr = d[k] / total;
+      const c = r.v == null ? 'rgb(138,152,165)' : colorCss(layer.stops, r.v);
       if (reps.length && pr <= reps[reps.length - 1].p) reps[reps.length - 1] = { p: reps[reps.length - 1].p, c };
       else reps.push({ p: pr, c });
     }
-    if (!reps.length) return null;
     const out: { p: number; c: string }[] = [{ p: 0, c: reps[0].c }];
     const add = (p: number, c: string) => { if (p > out[out.length - 1].p + 1e-9 && p < 1) out.push({ p, c }); };
     for (let j = 0; j < reps.length - 1; j++) {
       if (reps[j].c === reps[j + 1].c) continue;
-      const gap = reps[j + 1].p - reps[j].p; const b = (reps[j].p + reps[j + 1].p) / 2; const w = Math.min(0.0015, gap / 4);
-      add(b - w, reps[j].c); add(b + w, reps[j + 1].c);
+      const gap = reps[j + 1].p - reps[j].p; const bb = (reps[j].p + reps[j + 1].p) / 2; const w = Math.min(0.0015, gap / 4);
+      add(bb - w, reps[j].c); add(bb + w, reps[j + 1].c);
     }
     out.push({ p: 1, c: reps[reps.length - 1].c });
     return out.length >= 2 ? out : null;
-  }, [showRoute, hb, tEff, journey, jIdx, layer]);
+  };
+  const hbGrad = useMemo(() => {
+    if (!showRoute || !hb || jIdx < 0) return null;
+    return gradFor(hb.pts, tEff, journey.slice(0, jIdx + 1).map((r) => ({ t: Date.parse(r.ts_utc) / 1000, v: r.weather?.[layer.v] ?? null })));
+  }, [showRoute, hb, tEff, journey, jIdx, layer]); // eslint-disable-line
+  // Other boats: model values from the stored forecast grids at each whole hour (loaded only when needed).
+  const [routeWx, setRouteWx] = useState<RouteWx | null>(null);
+  useEffect(() => { if (showRoute && sel && sel !== hb?.id && !routeWx) api.routewx().then(setRouteWx).catch(() => {}); }, [showRoute, sel, hb, routeWx]);
+  const selGrad = useMemo(() => {
+    if (!showRoute || !sel || sel === hb?.id || !routeWx) return null;
+    const tr = tracks.find((x) => x.id === sel), rw = routeWx.boats[sel]; if (!tr || !rw) return null;
+    const vals = rw.v[layer.v]; const reps: { t: number; v: number | null }[] = [];
+    for (let k = 0; k < rw.t.length && rw.t[k] <= tEff; k++) reps.push({ t: rw.t[k], v: vals ? vals[k] : null });
+    return gradFor(tr.pts, tEff, reps);
+  }, [showRoute, sel, hb, routeWx, tracks, tEff, layer]); // eslint-disable-line
 
   /* ---------- grid overlays ---------- */
   const gHour = hourIso(tEff);
@@ -501,7 +512,7 @@ export default function App() {
       {splash && <div className="splash"><div className="sp-t">Atlantic Race Tracker</div><div className="sp-s">Loading satellite clouds…</div>
         <div className="sp-bar"><i style={{ width: `${Math.round((100 * pre.done) / pre.total)}%` }} /></div>
         <div className="sp-n">{pre.done} / {pre.total} pictures</div><button className="sp-skip" onClick={() => setSkipSplash(true)}>Skip</button></div>}
-      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet} selTrack={selTrackPts} hbTrack={hbTrack} hbGrad={hbGrad} allTracks={otherTracks}
+      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet} selTrack={selTrackPts} hbTrack={hbTrack} hbGrad={hbGrad} selGrad={selGrad} allTracks={otherTracks}
         route={route} showRoute={showRoute} layer={layer} grid={fineRain ? fineRain.grid : g} scalar={fineRain ? fineRain.values : scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
         pressure={gd?.pressure_hpa ?? null} pressureGrid={g} showIsobars={isobars && gridAvailable} dirArrows={arrows}
         windField={gridAvailable ? windField : null} currentField={gridAvailable ? currentField : null}
@@ -595,7 +606,7 @@ export default function App() {
           {gridAvailable
             ? <><b>Map overlay:</b> current forecast model (latest run{gridData?.run ? ` ${fmtLocal(Date.parse(gridData.run) / 1000)}` : ''}), not measured.</>
             : <span className="warn">No gridded weather stored for {fmtLocal(tEff)}{meta?.hours.length ? ` (stored ${fmtLocal(Date.parse(meta.hours[0] + ':00Z') / 1000)} → ${fmtLocal(Date.parse(meta.hours[meta.hours.length - 1] + ':00Z') / 1000)})` : ' yet'}.</span>}
-          <br /><b>Route line:</b> coloured by {layer.label.toLowerCase()} at each report (stepped, from reanalysis / model archive); grey where there is no value.
+          <br /><b>Route line:</b> coloured by {layer.label.toLowerCase()} (stepped). Hummingbird: at each report, from reanalysis / model archive. Other boats: hourly forecast-model grid at their position. Grey where there is no value.
         </div>
       </section>
 

@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { journeyFilled } from './journey.ts';
+import { routeWeatherAll } from './routewx.ts';
 import { fetchHazards, type Hazards } from './hazards.ts';
 import { gridMeta, getGrid, lastGridRun, gridProgress } from './grid.ts';
 import { getNoaaFine, getNoaaGrid, initNoaaTables, noaaMeta } from './noaa.ts';
@@ -47,6 +48,7 @@ export function createApp(opts: { dbPath: string; webDir: string; boat: string; 
   });
 
   const journey = memo(30_000, () => journeyFilled(db, opts.boat));
+  const routewx = memo(300_000, () => { const t = tracks().boats; return routeWeatherAll(db, t, t.find((b: any) => b.name === opts.boat)?.id); });
 
   const status = () => {
     const last = db.prepare(`SELECT MAX(ts_utc) t, COUNT(*) n FROM fixes`).get() as any;
@@ -78,6 +80,7 @@ export function createApp(opts: { dbPath: string; webDir: string; boat: string; 
       if (p === '/api/hazards') return json(req, res, hazards ?? { fetchedUtc: null, sources: { nga: 'unavailable', nhc: 'unavailable' }, storms: [], warnings: [], warningsTotal: 0 });
       if (p === '/api/tracks') return json(req, res, tracks());
       if (p === '/api/journey') return json(req, res, journey());
+      if (p === '/api/routewx') return json(req, res, routewx());
       const noaa = url.searchParams.get('src') === 'noaa'; // second weather source (NOAA GFS)
       const gm = () => (noaa ? noaaMeta(db) : gridMeta(db));
       const gg = (vars: string[], t: string) => (noaa ? getNoaaGrid(db, vars, t) : getGrid(db, vars, t));

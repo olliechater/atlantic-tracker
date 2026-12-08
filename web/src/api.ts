@@ -27,6 +27,7 @@ async function j<T>(url: string, cache: RequestCache = 'no-store'): Promise<T> {
 }
 type GridHour = { hour: string; runUtc: string | null; data: Record<string, GridValues | null> };
 /** Which weather model feeds the grid overlays: Open-Meteo ('om') or NOAA GFS ('noaa'). Read at call time. */
+export interface RouteWx { vars: string[]; boats: Record<string, { t: number[]; v: Record<string, (number | null)[]> }> }
 export const wxSource = { v: 'om' as 'om' | 'noaa' };
 const hourFile = (h: string) => `data/${wxSource.v === 'noaa' ? 'noaa/' : ''}grid/${h.replace(/:/g, '-')}.json`;
 const srcQ = () => (wxSource.v === 'noaa' ? '&src=noaa' : '');
@@ -37,6 +38,7 @@ export const api = STATIC ? {
   status: () => j<Status>('data/status.json'),
   tracks: () => j<{ boats: Track[] }>('data/tracks.json'),
   journey: () => j<Journey[]>('data/journey.json'),
+  routewx: () => j<RouteWx>('data/routewx.json'),
   gridMeta: () => j<GridMeta>(wxSource.v === 'noaa' ? 'data/noaa/grid-meta.json' : 'data/grid-meta.json'),
   hazards: () => j<Hazards>('data/hazards.json'),
   gridRange: async (vars: string[], fromHour: string, n: number) => {
@@ -50,6 +52,7 @@ export const api = STATIC ? {
   status: () => j<Status>('api/status'),
   tracks: () => j<{ boats: Track[] }>('api/tracks'),
   journey: () => j<Journey[]>('api/journey'),
+  routewx: () => j<RouteWx>('api/routewx'),
   gridMeta: () => j<GridMeta>(`api/grid/meta?${srcQ()}`),
   hazards: () => j<Hazards>('api/hazards'),
   gridRange: (vars: string[], fromHour: string, n: number) =>

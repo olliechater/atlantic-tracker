@@ -11,6 +11,7 @@ import { pollOnce } from './poll.ts';
 import { fetchHazards } from './hazards.ts';
 import { restoreSat, updateSat, writeSatIndex } from './sat.ts';
 import { journeyFilled } from './journey.ts';
+import { routeWeatherAll } from './routewx.ts';
 import { FINE_NPTS, getNoaaFine, rleDecode, getNoaaGrid, initNoaaTables, noaaMeta, NOAA_NPTS, NOAA_VARS, refreshNoaa } from './noaa.ts';
 import { ALL_VARS, gridMeta, getGrid, initGridTables, lastGridRun, planPastDays, refreshGrid } from './grid.ts';
 
@@ -108,6 +109,7 @@ async function exportSite(db: ReturnType<typeof openDb>) {
     b.pts.push([t, Math.round(r.lat * 1e5) / 1e5, Math.round(r.lon * 1e5) / 1e5]);
   }
   w('tracks.json', { boats: [...m.values()] });
+  w('routewx.json', routeWeatherAll(db, [...m.values()], [...m.values()].find((b) => b.name === cfg.boat)?.id));
   w('journey.json', journeyFilled(db, cfg.boat));
 
   const meta = gridMeta(db);
