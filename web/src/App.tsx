@@ -83,7 +83,6 @@ export default function App() {
   const [isobars, setIsobars] = useState(true);
   const [dirArrows, setDirArrows] = useState(false);
   const [showRoute, setShowRoute] = useState(false);
-  const [allTracks, setAllTracks] = useState(false);
   const [showFleet, setShowFleet] = useState(false);
   const [follow, setFollow] = useState(true);
   const layer = layerById(layerId);
@@ -218,24 +217,24 @@ export default function App() {
     if (base.has(id)) base.delete(id); else base.add(id);
     setShowFleet(false); setShown([...base]);
   };
-  const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => showFleet || shownSet.has(b.id)).map(({ i, ...b }) => ({ ...b, hb: b.hb && !(sel && sel !== hb?.id) })), [fleetAt, showFleet, shownSet, sel, hb]); // Hummingbird looks like any other boat while another boat is selected
+  const master = sel ?? hb?.id ?? null; // the boat you are looking at: Hummingbird at launch, or the one you click
+  const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => showFleet || shownSet.has(b.id)).map(({ i, ...b }) => ({ ...b, hb: b.id === master })), [fleetAt, showFleet, shownSet, master]); // the master boat gets the emphasised marker
 
   const hbTrack = useMemo<[number, number][]>(() => {
-    if (!hb || (sel && sel !== hb.id)) return []; // another boat is selected: hide Hummingbird's path
+    if (!hb || master !== hb.id || !isShown(hb.id)) return []; // thick path only while Hummingbird is the master boat
     const i = lastAtOrBefore(hb.pts, tEff);
     return hb.pts.slice(0, i + 1).map(([, la, lo]) => [la, lo]);
-  }, [hb, tEff, sel]);
+  }, [hb, tEff, master, shownSet, showFleet]); // eslint-disable-line
   const otherTracks = useMemo<[number, number][][]>(() => {
-    if (!allTracks) return [];
-    return tracks.filter((t) => t.id !== hb?.id).map((t) => t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo])).filter((t) => t.length > 1);
-  }, [allTracks, tracks, hb, Math.floor(tEff / 1800)]); // eslint-disable-line
+    return tracks.filter((t) => t.id !== master && isShown(t.id)).map((t) => t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo])).filter((t) => t.length > 1);
+  }, [tracks, master, shownSet, showFleet, Math.floor(tEff / 1800)]); // eslint-disable-line
 
   // Any boat picked from the list gets its own highlighted trail up to the selected time (Hummingbird keeps its gold one).
   const selTrackPts = useMemo<[number, number][]>(() => {
-    if (!sel || sel === hb?.id) return [];
+    if (!sel || sel === hb?.id || !isShown(sel)) return [];
     const t = tracks.find((x) => x.id === sel); if (!t) return [];
     return t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo]);
-  }, [sel, tracks, hb, tEff]);
+  }, [sel, tracks, hb, tEff, shownSet, showFleet]); // eslint-disable-line
 
   const jIdx = useMemo(() => { let r = -1; for (let i = 0; i < journey.length; i++) { if (Date.parse(journey[i].ts_utc) / 1000 <= tEff) r = i; else break; } return r; }, [journey, tEff]);
   const route: RoutePt[] = useMemo(() => {
@@ -560,8 +559,7 @@ export default function App() {
         <input className="search" placeholder={`Search ${fleetAt.length} boats…`} value={search} onChange={(e) => setSearch(e.target.value)} />
         <div className="opts">
           <label><input type="checkbox" checked={showFleet} onChange={(e) => setShowFleet(e.target.checked)} /> Show all boats</label>
-          <label><input type="checkbox" checked={allTracks} onChange={(e) => setAllTracks(e.target.checked)} /> All tracks</label>
-        </div>
+                  </div>
         <ul className="boats">
           {list.map((b) => (
             <li key={b.id} className={`${b.sel ? 'sel' : ''} ${b.hb ? 'hbrow' : ''}`} onClick={() => jumpTo(b.id)}>
