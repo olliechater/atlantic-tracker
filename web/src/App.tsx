@@ -218,7 +218,7 @@ export default function App() {
     if (base.has(id)) base.delete(id); else base.add(id);
     setShowFleet(false); setShown([...base]);
   };
-  const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => showFleet || shownSet.has(b.id)).map(({ i, ...b }) => b), [fleetAt, showFleet, shownSet]);
+  const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => showFleet || shownSet.has(b.id)).map(({ i, ...b }) => ({ ...b, hb: b.hb && !(sel && sel !== hb?.id) })), [fleetAt, showFleet, shownSet, sel, hb]); // Hummingbird looks like any other boat while another boat is selected
 
   const hbTrack = useMemo<[number, number][]>(() => {
     if (!hb || (sel && sel !== hb.id)) return []; // another boat is selected: hide Hummingbird's path
