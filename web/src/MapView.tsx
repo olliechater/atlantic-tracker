@@ -6,6 +6,7 @@ import landLines from './land-lines.json';
 import type { GridSpec, GridValues } from './api';
 import { colorExpr, type LayerDef } from './colors';
 import { Particles, type Field } from './particles';
+import { ISLANDS } from './islands';
 import { bilinear, gridCorners, isolines, renderScalar, scalarSize } from './geo';
 const isoMemo = new WeakMap<object, any[]>(); // one pressure array per hour: replaying an hour never recomputes its lines
 const isoCached = (v: any, g: GridSpec) => { let r = isoMemo.get(v); if (!r) isoMemo.set(v, (r = isolines(v, g, 2, 4, [850, 1100]))); return r; };
@@ -104,6 +105,8 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addLayer({ id: 'land-line', type: 'line', source: 'land-edge', paint: { 'line-color': '#5a7a66', 'line-width': 0.8 } });
       map.addSource('grat', { type: 'geojson', data: fc(grat) });
       map.addLayer({ id: 'grat', type: 'line', source: 'grat', paint: { 'line-color': '#ffffff', 'line-opacity': 0.07, 'line-width': 0.6 } });
+      map.addSource('islands', { type: 'geojson', data: fc(ISLANDS.map(([name, la, lo, size]) => pt(lo, la, { name, size }))) as any });
+      map.addLayer({ id: 'island-names', type: 'symbol', source: 'islands', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 3, 10, 8, 13], 'text-anchor': 'top', 'text-offset': [0, 0.5], 'text-padding': 3, 'symbol-sort-key': ['get', 'size'] }, paint: { 'text-color': '#dfeadf', 'text-halo-color': '#0a2236', 'text-halo-width': 1.5, 'text-opacity': ['step', ['zoom'], 0, 3.2, ['case', ['==', ['get', 'size'], 1], 1, 0], 4.6, ['case', ['<=', ['get', 'size'], 2], 1, 0], 6, 1] } });
       map.addSource('isobars', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'isobars', type: 'line', source: 'isobars', paint: { 'line-color': '#ffffff', 'line-opacity': 0.75, 'line-width': ['case', ['==', ['get', 'major'], 1], 1.4, 0.7] } });
       map.addLayer({ id: 'isobar-labels', type: 'symbol', source: 'isobars', filter: ['==', ['get', 'major'], 1], layout: { 'symbol-placement': 'line', 'text-field': ['to-string', ['get', 'hpa']], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'symbol-spacing': 280 }, paint: { 'text-color': '#fff', 'text-halo-color': '#0a2236', 'text-halo-width': 1.5 } });
