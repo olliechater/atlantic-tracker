@@ -248,7 +248,7 @@ export default function App() {
     const out: RoutePt[] = []; const dkey = layer.dir ?? 'wind_dir_deg'; const kind = layer.dir ? layer.dirKind : 'from';
     for (let i = 0; i <= jIdx; i++) {
       const w = journey[i].weather; const v = w?.[layer.v]; const d = w?.[dkey];
-      out.push({ idx: i, lat: journey[i].lat, lon: journey[i].lon, v: v == null ? null : v, rot: d == null ? null : (kind === 'from' ? d + 180 : d) % 360 });
+      out.push({ idx: i, lat: journey[i].lat, lon: journey[i].lon, v: v == null ? null : layer.xf ? layer.xf(v) : v, rot: d == null ? null : (kind === 'from' ? d + 180 : d) % 360 });
     }
     return out;
   }, [journey, jIdx, layer]);
@@ -280,7 +280,7 @@ export default function App() {
   };
   const hbGrad = useMemo(() => {
     if (!showRoute || !hb || jIdx < 0) return null;
-    return gradFor(hb.pts, tEff, journey.slice(0, jIdx + 1).map((r) => ({ t: Date.parse(r.ts_utc) / 1000, v: r.weather?.[layer.v] ?? null })));
+    return gradFor(hb.pts, tEff, journey.slice(0, jIdx + 1).map((r) => ({ t: Date.parse(r.ts_utc) / 1000, v: r.weather?.[layer.v] == null ? null : layer.xf ? layer.xf(r.weather[layer.v]!) : r.weather[layer.v]! })));
   }, [showRoute, hb, tEff, journey, jIdx, layer]); // eslint-disable-line
   // Other boats: model values from the stored forecast grids at each whole hour (loaded only when needed).
   const [routeWx, setRouteWx] = useState<RouteWx | null>(null);
@@ -300,7 +300,7 @@ export default function App() {
     if (!showRoute || !sel || sel === hb?.id || !routeWx) return null;
     const tr = tracks.find((x) => x.id === sel), rw = routeWx.boats[sel]; if (!tr || !rw) return null;
     const vals = rw.v[layer.v]; const reps: { t: number; v: number | null }[] = [];
-    for (let k = 0; k < rw.t.length && rw.t[k] <= tEff; k++) reps.push({ t: rw.t[k], v: vals ? vals[k] : null });
+    for (let k = 0; k < rw.t.length && rw.t[k] <= tEff; k++) reps.push({ t: rw.t[k], v: vals && vals[k] != null ? (layer.xf ? layer.xf(vals[k]!) : vals[k]) : null });
     return gradFor(tr.pts, tEff, reps);
   }, [showRoute, sel, hb, routeWx, tracks, tEff, layer]); // eslint-disable-line
 
