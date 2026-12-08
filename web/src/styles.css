@@ -278,3 +278,8 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
 .c-rep { width: 52px; } .c-dist { width: 100px; } .c-last { width: 88px; } .c-last.bad { color: #ffb74d; }
 .boats-head .c-rep, .boats-head .c-dist, .boats-head .c-last { font-size: 11px; }
 @media (max-width: 899px) { .c-rep { display: none; } .c-dist { width: 66px; } .c-last { width: 70px; } }
+
+.anaopts { display: grid; gap: 6px; margin: 10px 0; font-size: 13px; } .anaopts label { display: flex; align-items: center; gap: 8px; }
+.anabtns { display: flex; gap: 8px; margin-top: 8px; } .anabtns button { flex: 1; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.06); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.anachart { width: 100%; height: auto; margin-top: 6px; background: rgba(255,255,255,.03); border-radius: 8px; } .anachart .ct { fill: var(--mut); font-size: 9px; }
+.chartkey { display: flex; gap: 12px; font-size: 11px; color: var(--mut); margin: 4px 0 2px; }

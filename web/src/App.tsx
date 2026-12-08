@@ -4,6 +4,7 @@ import { LAYERS, layerById, colorCss, type LayerDef } from './colors';
 import { SATS, satFor, useSatAny, useSatPreload, useFineRain, type SatId } from './Extras';
 import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
+import { profileOf, referenceAt, shapeBands, pathLonLat, deviation, FINISH_RADIUS_NM, GRID, type Profile, type Reference, type Deviation } from './analysis';
 
 const STALE_S = 8 * 3600;
 const HOUR = 3600;
@@ -219,6 +220,16 @@ export default function App() {
     if (base.has(id)) base.delete(id); else base.add(id);
     setShowFleet(false); setShown([...base]);
   };
+  // Route analysis (Data panel): average / fastest path of the boats that have finished by the timeline time.
+  const [anaEver, setAnaEver] = useState(false);
+  useEffect(() => { if (drawer === 'data') setAnaEver(true); }, [drawer]);
+  const [anaShape, setAnaShape] = useState(true), [anaAvg, setAnaAvg] = useState(true), [anaFast, setAnaFast] = useState(true), [exclCV, setExclCV] = useState(true);
+  const profiles = useMemo(() => (anaEver ? new Map(tracks.map((t) => [t.id, profileOf(t.pts)] as [string, Profile])) : null), [tracks, anaEver]);
+  const anaRef = useMemo(() => (drawer === 'data' && profiles ? referenceAt(tracks, profiles, tEff, exclCV) : null), [drawer, profiles, tracks, tEff, exclCV]);
+  const anaOverlay = useMemo(() => {
+    if (!anaRef) return null;
+    return { bands: anaShape ? shapeBands(anaRef) : [], avg: anaAvg ? pathLonLat(anaRef.avgC) : [], fast: anaFast ? pathLonLat(anaRef.fastest.c) : [] };
+  }, [anaRef, anaShape, anaAvg, anaFast]);
   const master = sel ?? hb?.id ?? null; // the boat you are looking at: Hummingbird at launch, or the one you click
   const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => showFleet || shownSet.has(b.id)).map(({ i, ...b }) => ({ ...b, hb: b.id === master })), [fleetAt, showFleet, shownSet, master]); // the master boat gets the emphasised marker
 
@@ -541,7 +552,7 @@ export default function App() {
       {splash && <div className="splash"><div className="sp-t">Atlantic Race Tracker</div><div className="sp-s">Loading satellite clouds…</div>
         <div className="sp-bar"><i style={{ width: `${Math.round((100 * pre.done) / pre.total)}%` }} /></div>
         <div className="sp-n">{pre.done} / {pre.total} pictures</div><button className="sp-skip" onClick={() => setSkipSplash(true)}>Skip</button></div>}
-      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet} selTrack={[]} hbTrack={hbTrack} hbGrad={master === hb?.id ? hbGrad : selGrad} selGrad={null} allTracks={otherTracks}
+      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet} selTrack={[]} ana={anaOverlay} hbTrack={hbTrack} hbGrad={master === hb?.id ? hbGrad : selGrad} selGrad={null} allTracks={otherTracks}
         route={route} showRoute={showRoute} layer={layer} grid={fineRain ? fineRain.grid : g} scalar={fineRain ? fineRain.values : scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
         pressure={gd?.pressure_hpa ?? null} pressureGrid={g} showIsobars={isobars && gridAvailable} dirArrows={arrows}
         windField={gridAvailable ? windField : null} currentField={gridAvailable ? currentField : null}
@@ -645,7 +656,9 @@ export default function App() {
       </section>
 
       <section className={`datap ${drawer === 'data' ? 'open' : ''}`}>
-        <DataPanel tracks={tracks} status={status} meta={meta} nowS={nowS} wxSrc={wxSrc} onClose={() => setDrawer(null)} active={drawer === 'data'} />
+        <AnalysisPanel tracks={tracks} profiles={profiles} reference={anaRef} masterId={master} tEff={tEff}
+          opts={{ shape: anaShape, avg: anaAvg, fast: anaFast, cv: exclCV }} setOpts={{ shape: setAnaShape, avg: setAnaAvg, fast: setAnaFast, cv: setExclCV }}
+          onShowFinishers={() => { if (anaRef) { setShowFleet(false); setShown(anaRef.finishers); } }} onShowAll={() => setShowFleet(true)} onClose={() => setDrawer(null)} />
       </section>
 
       <footer className="timeline">
@@ -803,42 +816,76 @@ function WxPanel({ cur, loading, tEff }: { cur: Journey | undefined; loading: bo
 }
 
 const nmFmt = (n: number) => (n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(1));
-function DataPanel({ tracks, status, meta, nowS, wxSrc, onClose, active }: { tracks: Track[]; status: Status | null; meta: GridMeta | null; nowS: number; wxSrc: 'om' | 'noaa'; onClose(): void; active: boolean }) {
-  const rows = useMemo(() => {
-    if (!active) return [];
-    return tracks.filter((t) => t.pts.length).map((t) => {
-      let nm = 0; for (let k = 1; k < t.pts.length; k++) nm += haversineNm([t.pts[k - 1][1], t.pts[k - 1][2]], [t.pts[k][1], t.pts[k][2]]);
-      return { id: t.id, name: t.name, n: t.pts.length, first: t.pts[0][0], last: t.pts[t.pts.length - 1][0], nm };
-    }).sort((a, b) => b.nm - a.nm);
-  }, [tracks, active]);
-  const total = rows.reduce((a, r) => a + r.n, 0);
-  const first = rows.length ? Math.min(...rows.map((r) => r.first)) : null, last = rows.length ? Math.max(...rows.map((r) => r.last)) : null;
-  const span = (h: string[]) => (h.length ? `${fmtLocal(Date.parse(h[0] + ':00Z') / 1000, false)} → ${fmtLocal(Date.parse(h[h.length - 1] + ':00Z') / 1000, false)}` : 'none stored');
+const fmtDur = (sec: number) => { const h = Math.round(sec / 3600); return h >= 48 ? `${Math.floor(h / 24)} d ${h % 24} h` : `${h} h`; };
+const fmtGap = (sec: number | null) => (sec == null ? 'n/a' : Math.abs(sec) < 1800 ? 'level' : `${fmtDur(Math.abs(sec))} ${sec < 0 ? 'ahead' : 'behind'}`);
+const fmtNS = (nm: number) => (Math.abs(nm) < 0.5 ? 'on the line' : `${Math.round(Math.abs(nm)).toLocaleString()} nm ${nm > 0 ? 'north' : 'south'}`);
+function DevBlock({ title, d }: { title: string; d: Deviation | null }) {
+  if (!d) return <><div className="wx-h">{title}</div><div className="note">Not enough of the course covered yet.</div></>;
   return (
     <>
-      <div className="info-h"><div className="bn">Data gathered</div><button className="x" onClick={onClose} aria-label="Close">✕</button></div>
-      <div className="wx-h">Positions · YB Tracking</div>
+      <div className="wx-h">{title}</div>
       <table className="kv"><tbody>
-        <tr><td>Boats</td><td>{rows.length}</td></tr>
-        <tr><td>Reports</td><td>{total.toLocaleString()} stored{rows.length ? ` · ${(total / rows.length).toFixed(0)} per boat` : ''}</td></tr>
-        <tr><td>Span</td><td>{first && last ? `${fmtLocal(first, false)} → ${fmtLocal(last, false)}` : 'n/a'}</td></tr>
-        <tr><td>Last poll</td><td>{status?.lastSuccessfulPollUtc ? fmtAgo(nowS - Date.parse(status.lastSuccessfulPollUtc) / 1000) : 'n/a'}</td></tr>
+        <tr><td>Right now</td><td>{fmtNS(d.nowC)} of it, {Math.round(d.latestS * 100)}% along the course</td></tr>
+        <tr><td>Furthest off</td><td>{fmtNS(d.maxC)} at {Math.round(d.maxAtS * 100)}% (average gap {Math.round(d.meanAbsC)} nm)</td></tr>
+        <tr><td>Time</td><td>{fmtGap(d.dtS)} at the same point</td></tr>
+        <tr><td>Distance</td><td>{Math.round(d.sailedNm).toLocaleString()} nm vs {Math.round(d.refNm).toLocaleString()} nm ({d.sailedNm - d.refNm >= 0 ? '+' : '−'}{Math.abs(Math.round(d.sailedNm - d.refNm)).toLocaleString()} nm)</td></tr>
       </tbody></table>
-      <div className="wx-h">Weather · stored model grids</div>
-      <table className="kv"><tbody>
-        <tr><td>Source</td><td>{wxSrc === 'noaa' ? 'NOAA GFS (2° grid)' : 'Open-Meteo (race area, 2° grid)'}</td></tr>
-        <tr><td>Hours</td><td>{meta ? meta.hours.length.toLocaleString() : 'n/a'}{meta?.hours.length ? ` · ${span(meta.hours)}` : ''}</td></tr>
-        <tr><td>Variables</td><td>{meta ? meta.vars.length : 'n/a'}{meta ? ` (${meta.vars.map((v) => v.replace(/_(kn|m|s|c|pct|hpa|deg|mm|jkg)$/, '')).join(', ')})` : ''}</td></tr>
-        {meta?.fine && <tr><td>Fine rain</td><td>{meta.fine.hours.length.toLocaleString()} hours · {span(meta.fine.hours)}</td></tr>}
-        <tr><td>Route weather</td><td>{status ? `${status.routeWeatherRows.toLocaleString()} reanalysis rows (Hummingbird)` : 'n/a'}</td></tr>
-      </tbody></table>
-      <div className="wx-h">Other sources</div>
-      <div className="src">Satellite: NASA GIBS (live GOES tiles; IMERG rain pictures stored hourly). Hazards: NGA warnings and NHC storms. Ocean currents and rain probability: Open-Meteo. Everything weather-related is model or satellite data, not measured on the boats.</div>
-      <div className="wx-h" style={{ marginTop: 10 }}>Boats · distance traveled (from reports)</div>
-      <table className="kv dtab"><thead><tr><td>Boat</td><td>Reports</td><td>Distance traveled</td><td>Last report</td></tr></thead><tbody>
-        {rows.map((r) => <tr key={r.id}><td>{r.name}</td><td>{r.n}</td><td>{nmFmt(r.nm)} nm</td><td>{fmtAgo(nowS - r.last)}</td></tr>)}
-      </tbody></table>
-      <div className="note">Distance is the sum of straight lines between consecutive reports, so it is a lower bound on the real distance sailed.</div>
+    </>
+  );
+}
+function AnalysisPanel({ tracks, profiles, reference, masterId, tEff, opts, setOpts, onShowFinishers, onShowAll, onClose }: {
+  tracks: Track[]; profiles: Map<string, Profile> | null; reference: Reference | null; masterId: string | null; tEff: number;
+  opts: { shape: boolean; avg: boolean; fast: boolean; cv: boolean }; setOpts: { shape(v: boolean): void; avg(v: boolean): void; fast(v: boolean): void; cv(v: boolean): void };
+  onShowFinishers(): void; onShowAll(): void; onClose(): void;
+}) {
+  const boat = tracks.find((t) => t.id === masterId), prof = masterId && profiles ? profiles.get(masterId) : undefined;
+  const dAvg = reference && prof ? deviation(prof, tEff, reference.avgC, reference.avgT) : null;
+  const dFast = reference && prof ? deviation(prof, tEff, reference.fastest.c, reference.fastest.t) : null;
+  const avgDur = reference && profiles ? reference.finishers.reduce((a, id) => { const p = profiles.get(id)!; return a + (p.finishT! - p.startT); }, 0) / reference.finishers.length : 0;
+  // chart: cross-track (nm, + north) against progress along the course
+  const W = 360, H = 150, pad = 8;
+  const bc = prof ? prof.c.map((v, j) => (v != null && prof.t[j] != null && prof.t[j]! <= tEff ? v : null)) : [];
+  const all: number[] = reference ? [...reference.minC, ...reference.maxC, ...bc.filter((v): v is number => v != null)] : [];
+  const ext = Math.max(20, ...all.map((v) => Math.abs(v))) * 1.1;
+  const X = (j: number) => pad + (j / (GRID - 1)) * (W - 2 * pad), Y = (v: number) => H / 2 - (v / ext) * (H / 2 - pad);
+  const line = (a: (number | null)[]) => { let d = '', pen = false; a.forEach((v, j) => { if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${X(j).toFixed(1)},${Y(v).toFixed(1)}`; pen = true; }); return d; };
+  return (
+    <>
+      <div className="info-h"><div className="bn">Route analysis</div><button className="x" onClick={onClose} aria-label="Close">✕</button></div>
+      <div className="note">Compares every boat with the boats that have finished (within {FINISH_RADIUS_NM} nm of Rodney Bay) by the time on the timeline. Move the timeline and the average changes as more boats arrive.</div>
+      <div className="anaopts">
+        <label><input type="checkbox" checked={opts.shape} onChange={(e) => setOpts.shape(e.target.checked)} /> Spread of the fleet</label>
+        <label><input type="checkbox" checked={opts.avg} onChange={(e) => setOpts.avg(e.target.checked)} /> Average path</label>
+        <label><input type="checkbox" checked={opts.fast} onChange={(e) => setOpts.fast(e.target.checked)} /> Fastest path</label>
+        <label><input type="checkbox" checked={opts.cv} onChange={(e) => setOpts.cv(e.target.checked)} /> Leave out boats via Cabo Verde</label>
+      </div>
+      {!profiles ? <div className="note">Working…</div> : !reference ? <div className="note">No boat has finished by this time. Move the timeline forward to see the reference build up.</div> : (
+        <>
+          <table className="kv"><tbody>
+            <tr><td>Reference</td><td>{reference.finishers.length} finisher{reference.finishers.length === 1 ? '' : 's'}{reference.excludedCV.length ? ` (${reference.excludedCV.length} via Cabo Verde left out)` : ''}</td></tr>
+            <tr><td>Fastest</td><td>{reference.fastest.name} · {fmtDur(reference.fastest.durationS)}</td></tr>
+            <tr><td>Average time</td><td>{fmtDur(avgDur)}</td></tr>
+          </tbody></table>
+          <div className="anabtns"><button onClick={onShowFinishers}>Show finishers’ trails</button><button onClick={onShowAll}>Show all boats</button></div>
+          {boat && (
+            <>
+              <div className="wx-h" style={{ marginTop: 10 }}>{boat.name}</div>
+              <svg className="anachart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Cross-track position against progress">
+                <path d={`${reference.maxC.map((v, j) => `${j ? 'L' : 'M'}${X(j).toFixed(1)},${Y(v).toFixed(1)}`).join('')}${[...reference.minC].map((v, j) => [v, j] as const).reverse().map(([v, j]) => `L${X(j).toFixed(1)},${Y(v).toFixed(1)}`).join('')}Z`} fill="rgba(154,134,255,.25)" />
+                <line x1={pad} x2={W - pad} y1={H / 2} y2={H / 2} stroke="rgba(255,255,255,.15)" />
+                <path d={line(reference.fastest.c)} fill="none" stroke="#4ade80" strokeWidth="1.5" />
+                <path d={line(reference.avgC)} fill="none" stroke="#fff" strokeWidth="1.5" strokeDasharray="4 3" />
+                <path d={line(bc)} fill="none" stroke="#ffb300" strokeWidth="2" />
+                <text x={pad + 2} y={12} className="ct">north</text><text x={pad + 2} y={H - 4} className="ct">south</text><text x={W - pad} y={H - 4} textAnchor="end" className="ct">Rodney Bay</text>
+              </svg>
+              <div className="chartkey"><span style={{ color: '#ffb300' }}>━ {boat.name}</span><span>┅ average</span><span style={{ color: '#4ade80' }}>━ fastest</span></div>
+              <DevBlock title="Against the average path" d={dAvg} />
+              <DevBlock title="Against the fastest path" d={dFast} />
+            </>
+          )}
+        </>
+      )}
+      <div className="note">Positions are reported fixes joined by straight lines, measured along and across the straight course from Las Palmas to Rodney Bay. Nothing is predicted.</div>
     </>
   );
 }

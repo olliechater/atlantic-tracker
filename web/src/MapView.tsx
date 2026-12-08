@@ -22,7 +22,7 @@ export interface MapHandle {
 interface Props {
   fleet: FleetPt[]; showFleet: boolean;
   hbTrack: [number, number][]; selTrack: [number, number][]; allTracks: [number, number][][];
-  route: RoutePt[]; showRoute: boolean; hbGrad: { p: number; c: string }[] | null; selGrad: { p: number; c: string }[] | null; layer: LayerDef;
+  route: RoutePt[]; showRoute: boolean; hbGrad: { p: number; c: string }[] | null; ana: { bands: { f: number; ring: [number, number][] }[]; avg: [number, number][]; fast: [number, number][] } | null; selGrad: { p: number; c: string }[] | null; layer: LayerDef;
   grid: GridSpec | null; scalar: GridValues | null; showScalar: boolean; showNumbers: boolean;
   sat: { url: string; maxzoom: number; kind?: 'image'; bbox?: { west: number; south: number; east: number; north: number } } | null;
   pressure: GridValues | null; pressureGrid: GridSpec | null; showIsobars: boolean; // pressure always comes on the 2 degree grid, even when the rain layer is drawn on the fine one
@@ -133,6 +133,11 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addLayer({ id: 'dirarrows', type: 'symbol', source: 'dirarrows', layout: { 'icon-image': 'arrow', 'icon-size': 0.3, 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': '#ffffff', 'icon-opacity': 0.8 } });
       map.addSource('tracks', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'tracks', type: 'line', source: 'tracks', paint: { 'line-color': '#7fd1ff', 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.125, 8, 1.875] }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+      for (const id of ['ana-shape', 'ana-avg', 'ana-fast']) map.addSource(id, { type: 'geojson', data: EMPTY as any });
+      map.addLayer({ id: 'ana-shape', type: 'fill', source: 'ana-shape', paint: { 'fill-color': '#9a86ff', 'fill-opacity': 0.09 } }, 'tracks');
+      map.addLayer({ id: 'ana-shape-edge', type: 'line', source: 'ana-shape', filter: ['==', ['get', 'f'], 1], paint: { 'line-color': '#b9acff', 'line-opacity': 0.7, 'line-width': 1.2 } }, 'tracks');
+      map.addLayer({ id: 'ana-fast', type: 'line', source: 'ana-fast', paint: { 'line-color': '#4ade80', 'line-width': 2.5, 'line-opacity': 0.95 }, layout: { 'line-cap': 'round', 'line-join': 'round' } }, 'tracks');
+      map.addLayer({ id: 'ana-avg', type: 'line', source: 'ana-avg', paint: { 'line-color': '#ffffff', 'line-width': 2.5, 'line-dasharray': [2, 1.5] }, layout: { 'line-join': 'round' } }, 'tracks');
       map.addSource('seltrack', { type: 'geojson', data: EMPTY as any, lineMetrics: true });
       map.addLayer({ id: 'seltrack-case', type: 'line', source: 'seltrack', paint: { 'line-color': '#000', 'line-opacity': 0.55, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 7, 8, 11] }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
       map.addLayer({ id: 'seltrack', type: 'line', source: 'seltrack', paint: { 'line-color': '#4de1ff', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 4.5, 8, 7.5] }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
@@ -178,6 +183,12 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
   useEffect(() => { if (!ready) return; src('hbtrack')?.setData(fc(p.hbTrack.length > 1 ? [line(p.hbTrack.map(([la, lo]) => [lo, la]))] : []) as any); }, [ready, p.hbTrack]);
   useEffect(() => { if (!ready) return; src('tracks')?.setData(fc(p.allTracks.map((t) => line(t.map(([la, lo]) => [lo, la])))) as any); }, [ready, p.allTracks]);
   useEffect(() => { if (!ready) return; src('route')?.setData(fc(p.showRoute ? p.route.map((r) => pt(r.lon, r.lat, { idx: r.idx, ...(r.v != null ? { v: r.v } : {}), ...(r.rot != null ? { rot: r.rot } : {}) })) : []) as any); }, [ready, p.route, p.showRoute]);
+  useEffect(() => { const m = mapRef.current; if (!ready || !m) return;
+    const a = p.ana, put = (id: string, d: any) => (m.getSource(id) as any)?.setData(d);
+    put('ana-shape', a ? { type: 'FeatureCollection', features: a.bands.map((b) => ({ type: 'Feature', properties: { f: b.f }, geometry: { type: 'Polygon', coordinates: [b.ring] } })) } : EMPTY);
+    put('ana-avg', a && a.avg.length > 1 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: a.avg } } : EMPTY);
+    put('ana-fast', a && a.fast.length > 1 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: a.fast } } : EMPTY);
+  }, [ready, p.ana]);
   useEffect(() => { const m = mapRef.current; if (!ready || !m) return;
     m.setPaintProperty('hbtrack', 'line-gradient', p.hbGrad && p.hbGrad.length >= 2 ? ['interpolate', ['linear'], ['line-progress'], ...p.hbGrad.flatMap((s) => [s.p, s.c])] : undefined);
   }, [ready, p.hbGrad]);
