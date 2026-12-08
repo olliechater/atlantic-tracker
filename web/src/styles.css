@@ -257,3 +257,8 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
 }
 .srow select { background: #0d2a40; color: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
 .srow select option { background: #0d2a40; color: #fff; }
+
+@media (min-width: 900px) {
+  .sb-closed .info { display: none !important; }
+  .sb-closed .info.hov { display: block !important; left: 12px; top: 64px; }
+}

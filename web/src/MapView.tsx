@@ -28,7 +28,7 @@ interface Props {
   pressure: GridValues | null; pressureGrid: GridSpec | null; showIsobars: boolean; // pressure always comes on the 2 degree grid, even when the rain layer is drawn on the fine one
   dirArrows: { lat: number; lon: number; rot: number }[];
   windField: Field | null; currentField: Field | null;
-  onPickBoat(id: string): void; onPickFix(idx: number): void; onReady(): void; onMapClick(): void; onSatStatus?(s: { ok: number; bad: number; total: number }): void;
+  onPickBoat(id: string): void; onHoverBoat?(id: string | null): void; onPickFix(idx: number): void; onReady(): void; onMapClick(): void; onSatStatus?(s: { ok: number; bad: number; total: number }): void;
 }
 const EMPTY = { type: 'FeatureCollection', features: [] as any[] };
 const pt = (lon: number, lat: number, properties: any = {}) => ({ type: 'Feature', properties, geometry: { type: 'Point', coordinates: [lon, lat] } });
@@ -155,6 +155,10 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       for (const l of ['fleet', 'hb', 'route-pts']) {
         map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
         map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));
+      }
+      for (const l of ['fleet', 'hb', 'hb-halo']) { // hovering a boat shows its details
+        map.on('mousemove', l, (e: any) => { const f = e.features?.[0]; if (f) cb.current.onHoverBoat?.(String(f.properties.id)); });
+        map.on('mouseleave', l, () => cb.current.onHoverBoat?.(null));
       }
       partsWind.current = new Particles(map, cv.current!); partsCur.current = new Particles(map, cv2.current!);
       const rs = () => { partsWind.current?.resize(); partsCur.current?.resize(); }; rs(); map.on('resize', rs);

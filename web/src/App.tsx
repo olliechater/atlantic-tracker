@@ -529,7 +529,7 @@ export default function App() {
         route={route} showRoute={showRoute} layer={layer} grid={fineRain ? fineRain.grid : g} scalar={fineRain ? fineRain.values : scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
         pressure={gd?.pressure_hpa ?? null} pressureGrid={g} showIsobars={isobars && gridAvailable} dirArrows={arrows}
         windField={gridAvailable ? windField : null} currentField={gridAvailable ? currentField : null}
-        onPickBoat={pickBoat} onPickFix={pickFix} onReady={() => setMapReady(true)} onSatStatus={setSatStat} onMapClick={() => { setSbOpen(false); setDrawer(null); }} />
+        onPickBoat={pickBoat} onHoverBoat={(id) => { if (window.innerWidth >= 900) setHoverId(id); }} onPickFix={pickFix} onReady={() => setMapReady(true)} onSatStatus={setSatStat} onMapClick={() => { setSbOpen(false); setDrawer(null); }} />
 
       <header className="topbar">
         <button className={`iconbtn bsel ${sbOpen ? 'sb-open' : ''}`} onClick={() => (window.innerWidth < 900 ? setDrawer(drawer === 'fleet' ? null : 'fleet') : setSbOpen(!sbOpen))} aria-label="Boat Selector" title="Boat Selector">Boat Selector</button>
@@ -610,7 +610,7 @@ export default function App() {
         </div>
       </section>
 
-      <section className={`info ${drawer === 'info' ? 'open' : ''}`}>
+      <section className={`info ${drawer === 'info' ? 'open' : ''} ${hoverId ? 'hov' : ''}`}>
         {selBoat && selTrack ? (
           <>
             <div className="info-h">
