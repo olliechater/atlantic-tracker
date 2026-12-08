@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, wxSource, type GridMeta, type GridValues, type Journey, type RouteWx, type Status, type Track } from './api';
 import { LAYERS, layerById, colorCss, type LayerDef } from './colors';
-import { SATS, satFor, useSatAny, useSatPreload, useFineRain, ModelCompare, HazardsPanel, type SatId } from './Extras';
+import { SATS, satFor, useSatAny, useSatPreload, useFineRain, HazardsPanel, type SatId } from './Extras';
 import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
 
@@ -624,7 +624,6 @@ export default function App() {
               <tr><td>Heading</td><td>{derived ? `${Math.round(derived.cog)}° ${compass(derived.cog)}` : 'n/a'} {derived && <i className="calc">course made good</i>}</td></tr>
               <tr><td>Reports</td><td>{selTrack.pts.length} stored</td></tr>
             </tbody></table>
-            {selBoat.hb && <><div className="wx-h">Model comparison</div><ModelCompare lat={selBoat.lat} lon={selBoat.lon} tSec={tEff} /></>}
             {selBoat.hb && <WxPanel journey={journey} idx={jIdx} pinned={pinned} setPinned={setPinned} tEff={tEff} />}
             <div className="note">YB provides position only. Speed and heading are derived from consecutive reports and are not instrument data.</div>
           </>
