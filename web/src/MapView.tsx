@@ -41,13 +41,15 @@ function arrowImage(): ImageData {
   return x.getImageData(0, 0, s, s);
 }
 
-/** Top-down hull, bow up (rotated to the direction of travel by icon-rotate). Padded so the SDF outline is never clipped. */
-function boatImage(): ImageData {
+/** Top-down hull, bow up (rotated to the direction of travel by icon-rotate), with its outline drawn into the picture. */
+function boatImage(fill: string, stroke: string, lw: number): ImageData {
   const w = 64, h = 112, c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d')!;
   x.translate(w / 2, h / 2); x.scale(1.6, 1.6);
-  x.fillStyle = '#fff'; x.beginPath();
+  x.beginPath();
   x.moveTo(0, -25); x.bezierCurveTo(7, -14, 9, 0, 8, 14); x.bezierCurveTo(7.5, 21, 4, 25, 0, 25);
-  x.bezierCurveTo(-4, 25, -7.5, 21, -8, 14); x.bezierCurveTo(-9, 0, -7, -14, 0, -25); x.closePath(); x.fill();
+  x.bezierCurveTo(-4, 25, -7.5, 21, -8, 14); x.bezierCurveTo(-9, 0, -7, -14, 0, -25); x.closePath();
+  x.lineJoin = 'round'; x.lineWidth = lw / 1.6; x.strokeStyle = stroke; x.stroke(); x.fillStyle = fill; x.fill();
+  x.lineWidth = lw / 1.6; x.strokeStyle = stroke; x.save(); x.globalCompositeOperation = 'destination-over'; x.stroke(); x.restore();
   return x.getImageData(0, 0, w, h);
 }
 
@@ -104,7 +106,9 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       for (let lon = -180; lon <= 180; lon += 10) grat.push(line([[lon, -80], [lon, 80]]));
       for (let lat = -80; lat <= 80; lat += 10) grat.push(line([[-180, lat], [180, lat]]));
       map.addImage('arrow', arrowImage(), { sdf: true });
-      map.addImage('boat', boatImage(), { sdf: true });
+      map.addImage('boat', boatImage('#7fd1ff', '#06141f', 5));
+      map.addImage('boat-stale', boatImage('#5d7080', '#06141f', 5));
+      map.addImage('boat-master', boatImage('#ff3b30', '#ffffff', 6));
       // The colour map is drawn straight into a canvas source (no PNG encode/decode per frame, which is what made replay choppy).
       ovCv.current = document.createElement('canvas'); ovCv.current.width = ovCv.current.height = 1;
       map.addSource('overlay', { type: 'canvas', canvas: ovCv.current, animate: false, coordinates: gridCorners({ latMin: 0, latMax: 50, lonMin: -84, lonMax: 0 } as GridSpec) } as any);
@@ -138,10 +142,10 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addSource('route', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 5, 8, 8], 'circle-color': '#ffffff', 'circle-opacity': 0, 'circle-stroke-width': 0 } });
       map.addSource('fleet', { type: 'geojson', data: EMPTY as any });
-      map.addLayer({ id: 'fleet', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 0], layout: { 'icon-image': 'boat', 'icon-size': 0.3, 'icon-rotate': ['get', 'hdg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': ['case', ['==', ['get', 'stale'], 1], '#5d7080', '#7fd1ff'], 'icon-halo-color': ['case', ['==', ['get', 'sel'], 1], '#ffffff', '#06141f'], 'icon-halo-width': ['case', ['==', ['get', 'sel'], 1], 3, 2] } });
+      map.addLayer({ id: 'fleet', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 0], layout: { 'icon-image': ['case', ['==', ['get', 'stale'], 1], 'boat-stale', 'boat'], 'icon-size': 0.3, 'icon-rotate': ['get', 'hdg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true } });
       map.addLayer({ id: 'fleet-labels', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 0], minzoom: 4.6, layout: { 'text-field': ['get', 'name'], 'text-font': ['Aeonik-Medium'], 'text-size': 11, 'text-offset': [0, 0.9], 'text-anchor': 'top', 'text-optional': true }, paint: { 'text-color': '#cfe8ff', 'text-halo-color': '#06141f', 'text-halo-width': 1.4 } });
       map.addLayer({ id: 'hb-halo', type: 'circle', source: 'fleet', filter: ['==', ['get', 'hb'], 1], paint: { 'circle-radius': 12, 'circle-color': '#ff3b30', 'circle-opacity': 0.25, 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 1.5 } });
-      map.addLayer({ id: 'hb', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 1], layout: { 'icon-image': 'boat', 'icon-size': 0.3, 'icon-rotate': ['get', 'hdg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': '#ff3b30', 'icon-halo-color': '#ffffff', 'icon-halo-width': 3.2 } });
+      map.addLayer({ id: 'hb', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 1], layout: { 'icon-image': 'boat-master', 'icon-size': 0.3, 'icon-rotate': ['get', 'hdg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true } });
       map.addLayer({ id: 'hb-label', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 1], layout: { 'text-field': ['get', 'name'], 'text-font': ['Aeonik-Medium'], 'text-size': 14, 'text-offset': [0, 1.6], 'text-anchor': 'top', 'text-allow-overlap': true }, paint: { 'text-color': '#fff', 'text-halo-color': '#06141f', 'text-halo-width': 2 } });
 
       const pickBoat = (e: any) => { const f = e.features?.[0]; if (f) cb.current.onPickBoat(String(f.properties.id)); };
