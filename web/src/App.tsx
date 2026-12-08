@@ -851,6 +851,7 @@ function AnalysisPanel({ hideHead, tracks, profiles, reference, masterId, tEff, 
   const boat = tracks.find((t) => t.id === masterId), prof = masterId && profiles ? profiles.get(masterId) : undefined;
   const dAvg = reference && prof ? deviation(prof, tEff, reference.avgC, reference.avgT) : null;
   const dFast = reference && prof ? deviation(prof, tEff, reference.fastest.c, reference.fastest.t) : null;
+  const cvAll = profiles ? tracks.filter((t) => profiles.get(t.id)?.viaCV).length : 0, cvFin = profiles ? tracks.filter((t) => { const p = profiles.get(t.id); return p?.viaCV && p.finishT != null && p.finishT <= tEff; }).length : 0;
   const avgDur = reference && profiles ? reference.finishers.reduce((a, id) => { const p = profiles.get(id)!; return a + (p.finishT! - p.startT); }, 0) / reference.finishers.length : 0;
   // chart: cross-track (nm, + north) against progress along the course
   const W = 360, H = 150, pad = 8;
@@ -867,7 +868,7 @@ function AnalysisPanel({ hideHead, tracks, profiles, reference, masterId, tEff, 
         <label><input type="checkbox" checked={opts.shape} onChange={(e) => setOpts.shape(e.target.checked)} /> Spread of the fleet</label>
         <label><input type="checkbox" checked={opts.avg} onChange={(e) => setOpts.avg(e.target.checked)} /> Average path</label>
         <label><input type="checkbox" checked={opts.fast} onChange={(e) => setOpts.fast(e.target.checked)} /> Fastest path</label>
-        <label><input type="checkbox" checked={opts.cv} onChange={(e) => setOpts.cv(e.target.checked)} /> Leave out boats via Cabo Verde</label>
+        <label><input type="checkbox" checked={opts.cv} onChange={(e) => setOpts.cv(e.target.checked)} /> Leave out boats via Cabo Verde <span style={{ opacity: 0.6 }}>({cvAll} boat{cvAll === 1 ? '' : 's'}, {cvFin} finished)</span></label>
       </div>
       {!profiles ? <div className="note">Working…</div> : !reference ? <div className="note">No boat has finished by this time. Move the timeline forward to see the reference build up.</div> : (
         <>
