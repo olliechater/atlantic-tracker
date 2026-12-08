@@ -69,7 +69,8 @@ export default function App() {
   const neededRef = useRef<string[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [drawer, setDrawer] = useState<null | 'fleet' | 'wx' | 'info'>(null);
+  const [drawer, setDrawer] = useState<null | 'fleet' | 'wx' | 'info' | 'data'>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null); // desktop: boat under the pointer in the boat selector
   const [pinned, setPinned] = useState<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
   // layers
@@ -467,8 +468,9 @@ export default function App() {
   };
 
   /* ---------- panels ---------- */
-  const selBoat = fleetAt.find((b) => b.id === sel) ?? null;
-  const selTrack = tracks.find((t) => t.id === sel) ?? null;
+  const infoId = hoverId ?? sel ?? hb?.id ?? null; // details shown: the boat under the pointer, else the master boat
+  const selBoat = fleetAt.find((b) => b.id === infoId) ?? null;
+  const selTrack = tracks.find((t) => t.id === infoId) ?? null;
   const derived = useMemo(() => {
     if (!selBoat || !selTrack || selBoat.i < 1) return null;
     const a = selTrack.pts[selBoat.i - 1], b = selTrack.pts[selBoat.i]; const hrs = (b[0] - a[0]) / 3600;
@@ -536,14 +538,14 @@ export default function App() {
         onPickBoat={pickBoat} onPickFix={pickFix} onReady={() => setMapReady(true)} onSatStatus={setSatStat} onMapClick={() => { setSbOpen(false); setDrawer(null); }} />
 
       <header className="topbar">
-        <button className="iconbtn" onClick={() => (window.innerWidth < 900 ? setDrawer(drawer === 'fleet' ? null : 'fleet') : setSbOpen(!sbOpen))} aria-label="Boat selector" title="Boat selector">☰</button>
-        <div className="statuschip" title={status ? `Last successful poll ${status.lastSuccessfulPollUtc ?? 'never'}` : ''}>
-          {err ? <span className="bad">⚠ {err}</span> : archived ? <>Archive · tracking ended {fmtDateL(endS!)}</> : latest ? <>Positions {fmtAgo(nowS - latest)}</> : 'Loading…'}
-        </div>
+        <button className={`iconbtn bsel ${sbOpen ? 'sb-open' : ''}`} onClick={() => (window.innerWidth < 900 ? setDrawer(drawer === 'fleet' ? null : 'fleet') : setSbOpen(!sbOpen))} aria-label="Boat Selector" title="Boat Selector">Boat Selector</button>
       </header>
+      <div className="statuschip tr" title={status ? `Last successful poll ${status.lastSuccessfulPollUtc ?? 'never'}` : ''}>
+        {err ? <span className="bad">⚠ {err}</span> : archived ? <>Archive · tracking ended {fmtDateL(endS!)}</> : latest ? <>Positions {fmtAgo(nowS - latest)}</> : 'Loading…'}
+      </div>
 
       <div className="rightcol">
-        <button className={`circ ${drawer === 'info' ? 'on' : ''}`} onClick={() => setDrawer(drawer === 'info' ? null : 'info')} aria-label="Info" title="Boat info">ⓘ</button>
+        <button className={`circ dbtn ${drawer === 'data' ? 'on' : ''}`} onClick={() => setDrawer(drawer === 'data' ? null : 'data')} aria-label="Data" title="Data gathered on the race">Data</button>
         <button className="circ" onClick={fitFleet} aria-label="Zoom to fleet" title="Zoom to fleet">⤢</button>
       </div>
       <div className="playcol">
@@ -562,14 +564,14 @@ export default function App() {
       </button>
 
       <aside className="sidebar">
-        <div className="sb-head"><button className="x sb-x" aria-label="Close boat selector" onClick={() => { setSbOpen(false); setDrawer(null); }}>✕</button><h1>Boat selector</h1><div className="sub">ARC 2026 · Las Palmas → Rodney Bay</div></div>
+        <div className="sb-head"><button className="x sb-x" aria-label="Close Boat Selector" onClick={() => { setSbOpen(false); setDrawer(null); }}>✕</button><h1>Boat Selector</h1><div className="sub">ARC 2026 · Las Palmas → Rodney Bay</div></div>
         <input className="search" placeholder={`Search ${fleetAt.length} boats…`} value={search} onChange={(e) => setSearch(e.target.value)} />
         <div className="opts">
           <label><input type="checkbox" checked={showFleet} onChange={(e) => setShowFleet(e.target.checked)} /> Show all boats</label>
                   </div>
-        <ul className="boats">
+        <ul className="boats" onMouseLeave={() => setHoverId(null)}>
           {list.map((b) => (
-            <li key={b.id} className={`${b.sel ? 'sel' : ''} ${b.hb ? 'hbrow' : ''}`} onClick={() => jumpTo(b.id)}>
+            <li key={b.id} className={`${b.sel ? 'sel' : ''} ${b.hb ? 'hbrow' : ''}`} onClick={() => jumpTo(b.id)} onMouseEnter={() => { if (window.innerWidth >= 900) setHoverId(b.id); }}>
               <button role="switch" aria-checked={isShown(b.id)} aria-label={`Show ${b.name} on the map`} className={`tog ${isShown(b.id) ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); toggleShown(b.id); }}><i /></button>
               <button className={`star ${favSet.has(b.id) ? 'on' : ''}`} aria-label={favSet.has(b.id) ? `Remove ${b.name} from favourites` : `Add ${b.name} to favourites`} aria-pressed={favSet.has(b.id)} onClick={(e) => { e.stopPropagation(); toggleFav(b.id); }}>{favSet.has(b.id) ? '★' : '☆'}</button>
               <span className="nm">{b.name}</span>
@@ -633,6 +635,10 @@ export default function App() {
             <div className="note">YB provides position only. Speed and heading are derived from consecutive reports and are not instrument data.</div>
           </>
         ) : <div className="empty">Tap a boat to see details.</div>}
+      </section>
+
+      <section className={`datap ${drawer === 'data' ? 'open' : ''}`}>
+        <DataPanel tracks={tracks} status={status} meta={meta} nowS={nowS} wxSrc={wxSrc} onClose={() => setDrawer(null)} active={drawer === 'data'} />
       </section>
 
       <footer className="timeline">
@@ -791,5 +797,46 @@ function WxPanel({ journey, idx, pinned, setPinned, tEff }: { journey: Journey[]
       </div>
       <div className="note"><sup className="tg">R</sup> ERA5 reanalysis · <sup className="tg">M</sup> model archive. Model-derived values for the position, not measured on the boat.</div>
     </div>
+  );
+}
+
+const nmFmt = (n: number) => (n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(1));
+function DataPanel({ tracks, status, meta, nowS, wxSrc, onClose, active }: { tracks: Track[]; status: Status | null; meta: GridMeta | null; nowS: number; wxSrc: 'om' | 'noaa'; onClose(): void; active: boolean }) {
+  const rows = useMemo(() => {
+    if (!active) return [];
+    return tracks.filter((t) => t.pts.length).map((t) => {
+      let nm = 0; for (let k = 1; k < t.pts.length; k++) nm += haversineNm([t.pts[k - 1][1], t.pts[k - 1][2]], [t.pts[k][1], t.pts[k][2]]);
+      return { id: t.id, name: t.name, n: t.pts.length, first: t.pts[0][0], last: t.pts[t.pts.length - 1][0], nm };
+    }).sort((a, b) => b.nm - a.nm);
+  }, [tracks, active]);
+  const total = rows.reduce((a, r) => a + r.n, 0);
+  const first = rows.length ? Math.min(...rows.map((r) => r.first)) : null, last = rows.length ? Math.max(...rows.map((r) => r.last)) : null;
+  const span = (h: string[]) => (h.length ? `${fmtLocal(Date.parse(h[0] + ':00Z') / 1000, false)} → ${fmtLocal(Date.parse(h[h.length - 1] + ':00Z') / 1000, false)}` : 'none stored');
+  return (
+    <>
+      <div className="info-h"><div className="bn">Data gathered</div><button className="x" onClick={onClose} aria-label="Close">✕</button></div>
+      <div className="wx-h">Positions · YB Tracking</div>
+      <table className="kv"><tbody>
+        <tr><td>Boats</td><td>{rows.length}</td></tr>
+        <tr><td>Reports</td><td>{total.toLocaleString()} stored{rows.length ? ` · ${(total / rows.length).toFixed(0)} per boat` : ''}</td></tr>
+        <tr><td>Span</td><td>{first && last ? `${fmtLocal(first, false)} → ${fmtLocal(last, false)}` : 'n/a'}</td></tr>
+        <tr><td>Last poll</td><td>{status?.lastSuccessfulPollUtc ? fmtAgo(nowS - Date.parse(status.lastSuccessfulPollUtc) / 1000) : 'n/a'}</td></tr>
+      </tbody></table>
+      <div className="wx-h">Weather · stored model grids</div>
+      <table className="kv"><tbody>
+        <tr><td>Source</td><td>{wxSrc === 'noaa' ? 'NOAA GFS (2° grid)' : 'Open-Meteo (race area, 2° grid)'}</td></tr>
+        <tr><td>Hours</td><td>{meta ? meta.hours.length.toLocaleString() : 'n/a'}{meta?.hours.length ? ` · ${span(meta.hours)}` : ''}</td></tr>
+        <tr><td>Variables</td><td>{meta ? meta.vars.length : 'n/a'}{meta ? ` (${meta.vars.map((v) => v.replace(/_(kn|m|s|c|pct|hpa|deg|mm|jkg)$/, '')).join(', ')})` : ''}</td></tr>
+        {meta?.fine && <tr><td>Fine rain</td><td>{meta.fine.hours.length.toLocaleString()} hours · {span(meta.fine.hours)}</td></tr>}
+        <tr><td>Route weather</td><td>{status ? `${status.routeWeatherRows.toLocaleString()} reanalysis rows (Hummingbird)` : 'n/a'}</td></tr>
+      </tbody></table>
+      <div className="wx-h">Other sources</div>
+      <div className="src">Satellite: NASA GIBS (live GOES tiles; IMERG rain pictures stored hourly). Hazards: NGA warnings and NHC storms. Ocean currents and rain probability: Open-Meteo. Everything weather-related is model or satellite data, not measured on the boats.</div>
+      <div className="wx-h" style={{ marginTop: 10 }}>Boats · distance sailed (from reports)</div>
+      <table className="kv dtab"><thead><tr><td>Boat</td><td>Reports</td><td>Distance</td><td>Last report</td></tr></thead><tbody>
+        {rows.map((r) => <tr key={r.id}><td>{r.name}</td><td>{r.n}</td><td>{nmFmt(r.nm)} nm</td><td>{fmtAgo(nowS - r.last)}</td></tr>)}
+      </tbody></table>
+      <div className="note">Distance is the sum of straight lines between consecutive reports, so it is a lower bound on the real distance sailed.</div>
+    </>
   );
 }
