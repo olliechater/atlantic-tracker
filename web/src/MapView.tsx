@@ -41,10 +41,13 @@ function arrowImage(): ImageData {
   return x.getImageData(0, 0, s, s);
 }
 
-/** Isosceles triangle, apex up (rotated to the direction of travel by icon-rotate). */
+/** Top-down hull, bow up (rotated to the direction of travel by icon-rotate). Padded so the SDF outline is never clipped. */
 function boatImage(): ImageData {
-  const w = 64, h = 64, c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d')!; // padded so the outline (halo) is never clipped into a box
-  x.fillStyle = '#fff'; x.beginPath(); x.moveTo(w / 2, 12); x.lineTo(w / 2 + 19, 52); x.lineTo(w / 2 - 19, 52); x.closePath(); x.fill();
+  const w = 64, h = 112, c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d')!;
+  x.translate(w / 2, h / 2); x.scale(1.6, 1.6);
+  x.fillStyle = '#fff'; x.beginPath();
+  x.moveTo(0, -25); x.bezierCurveTo(7, -14, 9, 0, 8, 14); x.bezierCurveTo(7.5, 21, 4, 25, 0, 25);
+  x.bezierCurveTo(-4, 25, -7.5, 21, -8, 14); x.bezierCurveTo(-9, 0, -7, -14, 0, -25); x.closePath(); x.fill();
   return x.getImageData(0, 0, w, h);
 }
 
@@ -123,7 +126,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addSource('numbers', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'numbers', type: 'symbol', source: 'numbers', layout: { 'text-field': ['get', 't'], 'text-font': ['Aeonik-Medium'], 'text-size': 12, 'text-allow-overlap': false, 'text-padding': 6 }, paint: { 'text-color': '#ffffff', 'text-halo-color': 'rgba(6,20,31,.85)', 'text-halo-width': 1.6 } });
       map.addSource('dirarrows', { type: 'geojson', data: EMPTY as any });
-      map.addLayer({ id: 'dirarrows', type: 'symbol', source: 'dirarrows', layout: { 'icon-image': 'arrow', 'icon-size': 0.34, 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': '#ffffff', 'icon-opacity': 0.8 } });
+      map.addLayer({ id: 'dirarrows', type: 'symbol', source: 'dirarrows', layout: { 'icon-image': 'arrow', 'icon-size': 0.3, 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': '#ffffff', 'icon-opacity': 0.8 } });
       map.addSource('tracks', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'tracks', type: 'line', source: 'tracks', paint: { 'line-color': '#7fd1ff', 'line-opacity': 0.4, 'line-width': 1 } });
       map.addSource('seltrack', { type: 'geojson', data: EMPTY as any, lineMetrics: true });
@@ -135,10 +138,10 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addSource('route', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 5, 8, 8], 'circle-color': '#ffffff', 'circle-opacity': 0, 'circle-stroke-width': 0 } });
       map.addSource('fleet', { type: 'geojson', data: EMPTY as any });
-      map.addLayer({ id: 'fleet', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 0], layout: { 'icon-image': 'boat', 'icon-size': 0.34, 'icon-rotate': ['get', 'hdg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': ['case', ['==', ['get', 'stale'], 1], '#5d7080', '#7fd1ff'], 'icon-halo-color': ['case', ['==', ['get', 'sel'], 1], '#ffffff', '#06141f'], 'icon-halo-width': ['case', ['==', ['get', 'sel'], 1], 2, 1] } });
+      map.addLayer({ id: 'fleet', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 0], layout: { 'icon-image': 'boat', 'icon-size': 0.3, 'icon-rotate': ['get', 'hdg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': ['case', ['==', ['get', 'stale'], 1], '#5d7080', '#7fd1ff'], 'icon-halo-color': ['case', ['==', ['get', 'sel'], 1], '#ffffff', '#06141f'], 'icon-halo-width': ['case', ['==', ['get', 'sel'], 1], 3, 2] } });
       map.addLayer({ id: 'fleet-labels', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 0], minzoom: 4.6, layout: { 'text-field': ['get', 'name'], 'text-font': ['Aeonik-Medium'], 'text-size': 11, 'text-offset': [0, 0.9], 'text-anchor': 'top', 'text-optional': true }, paint: { 'text-color': '#cfe8ff', 'text-halo-color': '#06141f', 'text-halo-width': 1.4 } });
       map.addLayer({ id: 'hb-halo', type: 'circle', source: 'fleet', filter: ['==', ['get', 'hb'], 1], paint: { 'circle-radius': 12, 'circle-color': '#ff3b30', 'circle-opacity': 0.25, 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 1.5 } });
-      map.addLayer({ id: 'hb', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 1], layout: { 'icon-image': 'boat', 'icon-size': 0.34, 'icon-rotate': ['get', 'hdg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': '#ff3b30', 'icon-halo-color': '#ffffff', 'icon-halo-width': 2.5 } });
+      map.addLayer({ id: 'hb', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 1], layout: { 'icon-image': 'boat', 'icon-size': 0.3, 'icon-rotate': ['get', 'hdg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': '#ff3b30', 'icon-halo-color': '#ffffff', 'icon-halo-width': 3.2 } });
       map.addLayer({ id: 'hb-label', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 1], layout: { 'text-field': ['get', 'name'], 'text-font': ['Aeonik-Medium'], 'text-size': 14, 'text-offset': [0, 1.6], 'text-anchor': 'top', 'text-allow-overlap': true }, paint: { 'text-color': '#fff', 'text-halo-color': '#06141f', 'text-halo-width': 2 } });
 
       const pickBoat = (e: any) => { const f = e.features?.[0]; if (f) cb.current.onPickBoat(String(f.properties.id)); };
