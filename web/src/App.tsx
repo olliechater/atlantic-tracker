@@ -761,7 +761,7 @@ function Legend({ layer }: { layer: LayerDef }) {
   const pos = layer.pos ?? ((v: number) => ((v - lo) / (hi - lo)) * 100);
   const grad = layer.stops.map(([v, c]) => `${c} ${pos(v)}%`).join(',');
   return (
-    <div className="legend"><div className="bar" style={{ background: `linear-gradient(90deg,${grad})` }} />
+    <div className="legend"><div className="bar" style={{ backgroundImage: `linear-gradient(90deg,${grad})` }} />
       {layer.ticks
         ? <div className="ticks">{layer.ticks.map((t) => <span key={t} style={{ left: `${pos(t)}%` }}>{t}</span>)}</div>
         : <div className="lab"><span>{lo}</span><span>{layer.label.includes(layer.unit) ? layer.label : `${layer.label} (${layer.unit})`}</span><span>{hi}+</span></div>}
