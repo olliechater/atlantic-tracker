@@ -209,7 +209,16 @@ export default function App() {
     }
     return { id: tr.id, name: tr.name, lat, lon, t, stale: tAge - t > STALE_S, hb: tr.id === hb?.id, sel: tr.id === sel, hdg, i };
   }).filter((x): x is NonNullable<typeof x> => !!x), [tracks, tEff, tAge, hb, sel]);
-  const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => showFleet || b.hb || b.sel).map(({ i, ...b }) => b), [fleetAt, showFleet]);
+  // Which boats are drawn on the map: the toggle switches in the boat selector (Hummingbird on by default), or everyone with "Show all boats".
+  const [shown, setShown] = useState<string[] | null>(null);
+  const shownSet = useMemo(() => new Set(shown ?? (hb ? [hb.id] : [])), [shown, hb]);
+  const isShown = (id: string) => showFleet || shownSet.has(id);
+  const toggleShown = (id: string) => {
+    const base = showFleet ? new Set(fleetAt.map((b) => b.id)) : new Set(shownSet);
+    if (base.has(id)) base.delete(id); else base.add(id);
+    setShowFleet(false); setShown([...base]);
+  };
+  const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => showFleet || shownSet.has(b.id)).map(({ i, ...b }) => b), [fleetAt, showFleet, shownSet]);
 
   const hbTrack = useMemo<[number, number][]>(() => {
     if (!hb || (sel && sel !== hb.id)) return []; // another boat is selected: hide Hummingbird's path
@@ -442,10 +451,10 @@ export default function App() {
   useEffect(() => { if (mapReady && fleetAt.length && !didFit.current) { didFit.current = true; setTimeout(fitFleet, 300); } }, [mapReady, fleetAt.length]); // eslint-disable-line
   const hbNow = fleetAt.find((b) => b.hb);
 
-  const pickBoat = (id: string) => { setSel(id); setDrawer('info'); };
+  const pickBoat = (id: string) => { setSel(id); if (!isShown(id)) setShown([...shownSet, id]); setDrawer('info'); };
   const pickFix = (idx: number) => { const j = journey[idx]; if (!j) return; setPlaying(false); setT(Date.parse(j.ts_utc) / 1000); setSel(hb?.id ?? null); setDrawer('info'); };
   const jumpTo = (id: string) => {
-    const b = fleetAt.find((x) => x.id === id), t = tracks.find((x) => x.id === id); setSel(id);
+    const b = fleetAt.find((x) => x.id === id), t = tracks.find((x) => x.id === id); setSel(id); if (!isShown(id)) setShown([...shownSet, id]);
     if (t && id !== hb?.id) { const i = lastAtOrBefore(t.pts, tEff); mapRef.current?.fitBoats(t.pts.slice(0, i + 1).map(([, la, lo]) => [la, lo] as [number, number]), 7); }
     else if (b) mapRef.current?.flyTo(b.lat, b.lon, 5);
     setDrawer('info');
@@ -556,7 +565,7 @@ export default function App() {
         <ul className="boats">
           {list.map((b) => (
             <li key={b.id} className={`${b.sel ? 'sel' : ''} ${b.hb ? 'hbrow' : ''}`} onClick={() => jumpTo(b.id)}>
-              <span className={`dot ${b.hb ? 'hb' : b.stale ? 'stale' : ''}`} />
+              <button role="switch" aria-checked={isShown(b.id)} aria-label={`Show ${b.name} on the map`} className={`tog ${isShown(b.id) ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); toggleShown(b.id); }}><i /></button>
               <button className={`star ${favSet.has(b.id) ? 'on' : ''}`} aria-label={favSet.has(b.id) ? `Remove ${b.name} from favourites` : `Add ${b.name} to favourites`} aria-pressed={favSet.has(b.id)} onClick={(e) => { e.stopPropagation(); toggleFav(b.id); }}>{favSet.has(b.id) ? '★' : '☆'}</button>
               <span className="nm">{b.name}</span>
               <span className={`ag ${b.stale ? 'bad' : ''}`}>{b.stale ? 'stale · ' : ''}{fmtAgo(tAge - b.t)}</span>

@@ -230,3 +230,7 @@ button:disabled { opacity: .4; cursor: default; }
 html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; font-feature-settings: "ss01", "ss02", "ss03", "ss05", "ss07", "ss08", "ss09"; }
 
 .boats li .star { background: none; border: 0; padding: 0 2px; font-size: 17px; line-height: 1; color: var(--mut); cursor: pointer; } .boats li .star.on { color: #ffb300; } .boats li .star:hover { color: #ffd166; }
+
+.tog { flex: none; width: 34px; height: 20px; border-radius: 10px; border: 0; padding: 0; background: #3a4a58; position: relative; cursor: pointer; transition: background .15s; }
+.tog i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.4); transition: transform .15s; }
+.tog.on { background: #34c759; } .tog.on i { transform: translateX(14px); }
