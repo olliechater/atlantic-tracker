@@ -288,6 +288,6 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
 .kv.tight { font-size: 12px; width: 100%; } .kv.tight th { text-align: left; color: var(--mut); font-weight: 600; padding: 3px 4px; } .kv.tight td { padding: 3px 4px; }
 .lnk { cursor: pointer; } .lnk:hover { text-decoration: underline; } .wxsel { margin: 6px 0; padding: 6px 8px; border-radius: 8px; background: #16222f; color: #fff; border: 1px solid var(--line); }
 /* Data panel: slides in from the right, like the Boat Selector from the left */
-.datap, .datap:not(.open) { display: block; position: absolute; z-index: 22; left: auto; right: 0; top: 0; bottom: calc(var(--tl) + var(--nav)); width: 440px; max-height: none; overflow-y: auto; border-radius: 0; border-width: 0 0 0 1px; padding: 14px 14px 24px; transform: translateX(102%); transition: transform .22s; visibility: hidden; }
+.datap, .datap:not(.open) { display: block; position: absolute; z-index: 14; left: auto; right: 0; top: 0; bottom: calc(var(--tl) + var(--nav)); width: 440px; max-height: none; overflow-y: auto; border-radius: 0; border-width: 0 0 0 1px; padding: 14px 14px 24px; transform: translateX(102%); transition: transform .22s; visibility: hidden; }
 .datap.open { transform: none; visibility: visible; }
-@media (max-width: 899px) { .datap, .datap:not(.open) { left: auto; right: 0; top: 0; bottom: 0; width: min(92vw, 420px); max-height: none; z-index: 40; padding-top: calc(14px + env(safe-area-inset-top)); } }
+@media (max-width: 899px) { .datap, .datap:not(.open) { left: auto; right: 0; top: 0; bottom: calc(var(--tl) + var(--nav)); width: min(92vw, 420px); max-height: none; z-index: 14; padding-top: calc(14px + env(safe-area-inset-top)); } }
