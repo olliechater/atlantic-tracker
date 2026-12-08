@@ -66,7 +66,6 @@ export default function App() {
   const [wxLoad, setWxLoad] = useState<{ done: number; total: number } | null>(null);
   const metaRef = useRef<GridMeta | null>(null);
   const neededRef = useRef<string[]>([]);
-  const [mode, setMode] = useState<'fleet' | 'hb'>('fleet');
   const [sel, setSel] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [drawer, setDrawer] = useState<null | 'fleet' | 'wx' | 'info'>(null);
@@ -441,8 +440,6 @@ export default function App() {
   const didFit = useRef(false);
   useEffect(() => { if (mapReady && fleetAt.length && !didFit.current) { didFit.current = true; setTimeout(fitFleet, 300); } }, [mapReady, fleetAt.length]); // eslint-disable-line
   const hbNow = fleetAt.find((b) => b.hb);
-  useEffect(() => { if (mode === 'hb' && follow && hbNow) mapRef.current?.flyTo(hbNow.lat, hbNow.lon, undefined); }, [mode, follow, hbNow?.t]); // eslint-disable-line
-  const setModeAndGo = (m: 'fleet' | 'hb') => { setMode(m); if (m === 'fleet') { setShowFleet(true); setTimeout(fitFleet, 50); } else { setSel(hb?.id ?? null); goHb(); } };
 
   const pickBoat = (id: string) => { setSel(id); setDrawer('info'); };
   const pickFix = (idx: number) => { const j = journey[idx]; if (!j) return; setPlaying(false); setT(Date.parse(j.ts_utc) / 1000); setSel(hb?.id ?? null); setDrawer('info'); };
@@ -462,7 +459,11 @@ export default function App() {
     if (hrs <= 0 || hrs > 24) return null;
     return { sog: haversineNm([a[1], a[2]], [b[1], b[2]]) / hrs, cog: bearing([a[1], a[2]], [b[1], b[2]]), hrs };
   }, [selBoat, selTrack]);
-  const list = useMemo(() => fleetAt.filter((b) => b.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => (a.hb ? -1 : b.hb ? 1 : a.name.localeCompare(b.name))), [fleetAt, search]);
+  // Favourites sit at the top of the boat selector. Hummingbird is a favourite until you un-star it.
+  const [favs, setFavs] = useState<string[] | null>(() => { try { const v = localStorage.getItem('favs1'); return v ? JSON.parse(v) : null; } catch { return null; } });
+  const favSet = useMemo(() => new Set(favs ?? (hb ? [hb.id] : [])), [favs, hb]);
+  const toggleFav = (id: string) => { const n = new Set(favSet); if (n.has(id)) n.delete(id); else n.add(id); const arr = [...n]; setFavs(arr); try { localStorage.setItem('favs1', JSON.stringify(arr)); } catch { /* ignore */ } };
+  const list = useMemo(() => fleetAt.filter((b) => b.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => (Number(favSet.has(b.id)) - Number(favSet.has(a.id))) || (a.hb ? -1 : b.hb ? 1 : a.name.localeCompare(b.name))), [fleetAt, search, favSet]);
 
   const latest = status?.latestFixUtc ? Date.parse(status.latestFixUtc) / 1000 : null;
   const stepS = gran * HOUR, offS = tzOff(nowS);
@@ -519,11 +520,7 @@ export default function App() {
         onPickBoat={pickBoat} onPickFix={pickFix} onReady={() => setMapReady(true)} onSatStatus={setSatStat} onMapClick={() => { setSbOpen(false); setDrawer(null); }} />
 
       <header className="topbar">
-        <button className="iconbtn" onClick={() => (window.innerWidth < 900 ? setDrawer(drawer === 'fleet' ? null : 'fleet') : setSbOpen(!sbOpen))} aria-label="Boats" title="Boat list">☰</button>
-        <div className="seg">
-          <button className={mode === 'fleet' ? 'on' : ''} onClick={() => setModeAndGo('fleet')}>Fleet</button>
-          <button className={mode === 'hb' ? 'on' : ''} onClick={() => setModeAndGo('hb')}>Hummingbird</button>
-        </div>
+        <button className="iconbtn" onClick={() => (window.innerWidth < 900 ? setDrawer(drawer === 'fleet' ? null : 'fleet') : setSbOpen(!sbOpen))} aria-label="Boat selector" title="Boat selector">☰</button>
         <div className="statuschip" title={status ? `Last successful poll ${status.lastSuccessfulPollUtc ?? 'never'}` : ''}>
           {err ? <span className="bad">⚠ {err}</span> : archived ? <>Archive · tracking ended {fmtDateL(endS!)}</> : latest ? <>Positions {fmtAgo(nowS - latest)}</> : 'Loading…'}
         </div>
@@ -549,7 +546,7 @@ export default function App() {
       </button>
 
       <aside className="sidebar">
-        <div className="sb-head"><button className="x sb-x" aria-label="Close boat list" onClick={() => { setSbOpen(false); setDrawer(null); }}>✕</button><h1>Atlantic Race Tracker</h1><div className="sub">ARC 2026 · Las Palmas → Rodney Bay</div></div>
+        <div className="sb-head"><button className="x sb-x" aria-label="Close boat selector" onClick={() => { setSbOpen(false); setDrawer(null); }}>✕</button><h1>Boat selector</h1><div className="sub">ARC 2026 · Las Palmas → Rodney Bay</div></div>
         <input className="search" placeholder={`Search ${fleetAt.length} boats…`} value={search} onChange={(e) => setSearch(e.target.value)} />
         <div className="opts">
           <label><input type="checkbox" checked={showFleet} onChange={(e) => setShowFleet(e.target.checked)} /> Show all boats</label>
@@ -559,7 +556,8 @@ export default function App() {
           {list.map((b) => (
             <li key={b.id} className={`${b.sel ? 'sel' : ''} ${b.hb ? 'hbrow' : ''}`} onClick={() => jumpTo(b.id)}>
               <span className={`dot ${b.hb ? 'hb' : b.stale ? 'stale' : ''}`} />
-              <span className="nm">{b.hb ? '★ ' : ''}{b.name}</span>
+              <button className={`star ${favSet.has(b.id) ? 'on' : ''}`} aria-label={favSet.has(b.id) ? `Remove ${b.name} from favourites` : `Add ${b.name} to favourites`} aria-pressed={favSet.has(b.id)} onClick={(e) => { e.stopPropagation(); toggleFav(b.id); }}>{favSet.has(b.id) ? '★' : '☆'}</button>
+              <span className="nm">{b.name}</span>
               <span className={`ag ${b.stale ? 'bad' : ''}`}>{b.stale ? 'stale · ' : ''}{fmtAgo(tAge - b.t)}</span>
             </li>
           ))}
