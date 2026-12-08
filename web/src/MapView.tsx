@@ -148,6 +148,8 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addLayer({ id: 'hb', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 1], layout: { 'icon-image': 'boat-master', 'icon-size': 0.3, 'icon-rotate': ['get', 'hdg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true } });
       map.addLayer({ id: 'hb-label', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 1], layout: { 'text-field': ['get', 'name'], 'text-font': ['Aeonik-Medium'], 'text-size': 14, 'text-offset': [0, 1.6], 'text-anchor': 'top', 'text-allow-overlap': true }, paint: { 'text-color': '#fff', 'text-halo-color': '#06141f', 'text-halo-width': 2 } });
 
+      // stacking, bottom to top: all trails, other boats, the master boat's trail, the master boat
+      map.moveLayer('hbtrack-case', 'hb-halo'); map.moveLayer('hbtrack', 'hb-halo');
       const pickBoat = (e: any) => { const f = e.features?.[0]; if (f) cb.current.onPickBoat(String(f.properties.id)); };
       for (const l of ['fleet', 'hb', 'hb-halo']) map.on('click', l, pickBoat);
       map.on('click', (e) => { if (!map.queryRenderedFeatures(e.point, { layers: ['fleet', 'hb', 'hb-halo', 'route-pts'] }).length) cb.current.onMapClick(); });
