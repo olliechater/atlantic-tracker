@@ -40,13 +40,14 @@ export default function App() {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [journey, setJourney] = useState<Journey[]>([]);
   const [meta, setMeta] = useState<GridMeta | null>(null);
-  const [wxSrc, setWxSrc] = useState<'om' | 'noaa'>(() => { try { if (localStorage.getItem('wxsrc2') === 'om') return 'om'; } catch { /* ignore */ } wxSource.v = 'noaa'; return 'noaa'; });
+  const [wxSrc, setWxSrc] = useState<'om' | 'noaa'>(() => { wxSource.v = 'noaa'; return 'noaa'; });
+  const noaaMissing = useRef(false); // NOAA has nothing stored on this copy: stay on Open-Meteo
   /* Only accept a grid description from the source that is still selected (a late answer from the old one is dropped). */
   const loadMeta = useCallback(() => {
   const s = wxSource.v;
   const fallBack = () => { // NOAA not published/decoded on this copy (yet): quietly use Open-Meteo, unless the person picked NOAA themselves
     if (s !== 'noaa' || wxSource.v !== 'noaa') return false; // also when NOAA was picked by hand: an empty source shows nothing at all
-    wxSource.v = 'om'; cache.current = new Map(); lastGd.current = null; setGridData(null); setWxSrc('om');
+    noaaMissing.current = true; wxSource.v = 'om'; cache.current = new Map(); lastGd.current = null; setGridData(null); setWxSrc('om');
     api.gridMeta().then((m) => { if (wxSource.v === 'om') setMeta(m); }).catch(() => {});
     return true;
   };
@@ -409,9 +410,15 @@ export default function App() {
   const switchSrc = (v: 'om' | 'noaa') => {
     if (v === wxSource.v) return;
     wxSource.v = v; cache.current = new Map(); lastGd.current = null;
-    try { localStorage.setItem('wxsrc2', v); } catch { /* ignore */ }
     setGridData(null); setMeta(null); setWxSrc(v); loadMeta();
   };
+  // NOAA is the main source. Open-Meteo only fills what NOAA does not have (ocean currents, rain probability), so those layers switch to it automatically.
+  const OM_ONLY = ['current_speed_kn', 'current_dir_deg', 'precip_prob_pct'];
+  const needsOm = needed.some((v) => OM_ONLY.includes(v));
+  useEffect(() => {
+    if (needsOm && wxSrc === 'noaa') switchSrc('om');
+    else if (!needsOm && wxSrc === 'om' && !noaaMissing.current) switchSrc('noaa');
+  }, [needsOm, wxSrc]); // eslint-disable-line
   const cachedNow = (() => { const h = cache.current.get(gHour); return h && needed.every((v) => v in h) ? h : null; })();
   const fresh = cachedNow ?? (gridData && gridData.hour === gHour ? gridData.data : null);
   if (fresh) lastGd.current = fresh;
@@ -575,23 +582,17 @@ export default function App() {
 
       <section className={`wx ${drawer === 'wx' ? 'open' : ''}`}>
         <div className="wx-h">Weather</div>
-        <div className="row"><span>Colour view</span>
-          <div className="seg view" role="group" aria-label="Colour view">
-            <button className={view === 'off' ? 'on' : ''} onClick={() => setView('off')}>Off</button>
-            <button className={view === 'model' ? 'on' : ''} onClick={() => setView('model')}>Model</button>
-            <button className={view === 'sat' ? 'on' : ''} disabled={future} title={future ? 'Satellite has no forecast' : undefined} onClick={() => setView('sat')}>Satellite</button>
-          </div>
+        <div className="srow">
+          <span className="sl">Satellite</span>
+          <button role="switch" aria-checked={view === 'sat'} aria-label="Satellite" className={`tog ${view === 'sat' ? 'on' : ''}`} disabled={future} title={future ? 'Satellite has no forecast' : undefined} onClick={() => setView(view === 'sat' ? 'off' : 'sat')}><i /></button>
+          <select aria-label="Satellite layer" value={satId === 'off' ? lastSat.current : satId} onChange={(e) => { lastSat.current = e.target.value as SatId; if (view === 'sat') setSatId(e.target.value as SatId); else if (!future) { setShowScalar(false); setSatId(e.target.value as SatId); } }}>{SATS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
         </div>
-        <div className="lnote view-note">{view === 'sat' ? 'Satellite shows observations only: past and now, no forecast. It replaces the model colour map.' : view === 'model' ? 'Model colour map: past analysis and forecast.' : 'No colour picture.'}{future && ' Satellite is unavailable in the future.'}</div>
-        {view === 'sat' ? (
-          <label className="row"><span>Satellite</span>
-            <select value={satId} onChange={(e) => setSatId(e.target.value as SatId)}>{SATS.map((l) => <option key={l.id} value={l.id}>{l.label} (past and now)</option>)}</select>
-          </label>
-        ) : (
-          <label className="row"><span>Model layer</span>
-            <select value={layerId} onChange={(e) => setLayerId(e.target.value)}>{LAYERS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
-          </label>
-        )}
+        <div className="srow">
+          <span className="sl">Forecast model</span>
+          <button role="switch" aria-checked={view === 'model'} aria-label="Forecast model" className={`tog ${view === 'model' ? 'on' : ''}`} onClick={() => setView(view === 'model' ? 'off' : 'model')}><i /></button>
+          <select aria-label="Forecast model layer" value={layerId} onChange={(e) => { setLayerId(e.target.value); if (view !== 'model') setView('model'); }}>{LAYERS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>
+        </div>
+        {future && <div className="lnote">Satellite has no forecast, so it is unavailable in the future.</div>}
         <div className="checks">
           <label><input type="checkbox" checked={showNums} onChange={(e) => setShowNums(e.target.checked)} /> Values</label>
           <label><input type="checkbox" checked={windParts} onChange={(e) => setWindParts(e.target.checked)} /> Wind flow</label>
@@ -600,10 +601,6 @@ export default function App() {
           {layer.dir && <label><input type="checkbox" checked={dirArrows} onChange={(e) => setDirArrows(e.target.checked)} /> Direction arrows</label>}
           <label><input type="checkbox" checked={showRoute} onChange={(e) => setShowRoute(e.target.checked)} /> Route weather</label>
         </div>
-        <label className="row"><span>Weather source</span>
-          <select value={wxSrc} onChange={(e) => switchSrc(e.target.value as 'om' | 'noaa')}><option value="noaa">NOAA GFS (wide map)</option><option value="om">Open-Meteo (race area)</option></select>
-        </label>
-        <div className="lnote">{wxSrc === 'noaa' ? 'NOAA GFS model forecast (latest run per hour), covering 36°S–76°N and 130°W–60°E. Not provided by NOAA here: ocean currents and rain probability.' : 'Open-Meteo model forecast (latest run per hour), covering 0–50°N and 84°W–0°.'}{meta && !meta.vars.includes(layer.v) ? ` ${layer.label} is not available from this source.` : ''}</div>
         {sat && <div className="lnote">{sat.kind === 'image' ? 'Stored copy of a NASA GIBS satellite observation' : 'Satellite observation (NASA GIBS)'}, image time {sat.iso}{sat.clamped ? ' UTC, newest available (imagery lags real time)' : ' UTC'}.{satStat && satStat.total > 0 ? ` Tiles ${satStat.ok}/${satStat.total} loaded${satStat.bad ? `, ${satStat.bad} failed` : ''}.` : ''}</div>}
         {view !== 'sat' && <Legend layer={layer} />}
         <div className="wx-h">Warnings</div>
@@ -612,6 +609,7 @@ export default function App() {
           {gridAvailable
             ? <><b>Map overlay:</b> current forecast model (latest run{gridData?.run ? ` ${fmtLocal(Date.parse(gridData.run) / 1000)}` : ''}), not measured.</>
             : <span className="warn">No gridded weather stored for {fmtLocal(tEff)}{meta?.hours.length ? ` (stored ${fmtLocal(Date.parse(meta.hours[0] + ':00Z') / 1000)} → ${fmtLocal(Date.parse(meta.hours[meta.hours.length - 1] + ':00Z') / 1000)})` : ' yet'}.</span>}
+          <br /><b>Data:</b> {wxSrc === 'noaa' ? 'NOAA GFS forecast model (36°S–76°N, 130°W–60°E)' : 'Open-Meteo forecast model (race area only, 0–50°N, 84°W–0°)'}{' '}— ocean currents and rain probability come from Open-Meteo, everything else from NOAA. Satellite: NASA GIBS.
           <br /><b>Route line:</b> coloured by {layer.label.toLowerCase()} (stepped). Hummingbird: at each report, from reanalysis / model archive. Other boats: hourly forecast-model grid at their position. Grey where there is no value.
         </div>
       </section>
