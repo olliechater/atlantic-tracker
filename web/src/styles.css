@@ -269,3 +269,5 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
 .wxrep:not(.open) { display: none; }
 @media (min-width: 900px) { .sb-closed .wxrep { left: 324px; } .sb-closed .wxrep.open { top: 64px; left: 324px; } }
 @media (max-width: 899px) { .wxrep { left: 8px; right: 8px; width: auto; top: auto; bottom: calc(var(--tl) + var(--nav) + 8px); max-height: 52vh; z-index: 31; } }
+@media (min-width: 900px) { .wx { z-index: 25; } }
+@media (max-width: 899px) { .wx { z-index: 35; } }
