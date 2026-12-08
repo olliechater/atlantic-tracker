@@ -4,6 +4,8 @@ import { LAYERS, layerById, colorCss, type LayerDef } from './colors';
 import { SATS, satFor, useSatAny, useSatPreload, useFineRain, type SatId } from './Extras';
 import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
+import DataTabs from './DataTabs';
+import type { RW } from './analytics';
 import { profileOf, referenceAt, shapeBands, pathLonLat, deviation, FINISH_RADIUS_NM, GRID, type Profile, type Reference, type Deviation } from './analysis';
 
 const STALE_S = 8 * 3600;
@@ -284,9 +286,15 @@ export default function App() {
   }, [showRoute, hb, tEff, journey, jIdx, layer]); // eslint-disable-line
   // Other boats: model values from the stored forecast grids at each whole hour (loaded only when needed).
   const [routeWx, setRouteWx] = useState<RouteWx | null>(null);
+  const rwsAll = useMemo(() => {
+    if (!routeWx || drawer !== 'data') return null;
+    const m = new Map<string, RW>(Object.entries(routeWx.boats));
+    if (hb && journey.length) { const vars = [...new Set(journey.flatMap((j) => Object.keys(j.weather ?? {})))]; m.set(hb.id, { t: journey.map((j) => Date.parse(j.ts_utc) / 1000), v: Object.fromEntries(vars.map((v) => [v, journey.map((j) => j.weather?.[v] ?? null)])) }); }
+    return m;
+  }, [routeWx, drawer, hb, journey]);
   const infoId = hoverId ?? sel ?? hb?.id ?? null; // details shown: the boat under the pointer, else the master boat
   const wxRepId = wxOpen ? infoId : null;
-  useEffect(() => { if (((showRoute && sel && sel !== hb?.id) || (wxRepId && wxRepId !== hb?.id)) && !routeWx) api.routewx().then(setRouteWx).catch(() => {}); }, [showRoute, sel, hb, routeWx, wxRepId]);
+  useEffect(() => { if (((showRoute && sel && sel !== hb?.id) || (wxRepId && wxRepId !== hb?.id) || drawer === 'data') && !routeWx) api.routewx().then(setRouteWx).catch(() => {}); }, [showRoute, sel, hb, routeWx, wxRepId, drawer]);
   // The weather report for the chosen boat: Hummingbird from its per-report archive, every other boat from the hourly forecast-model grid at its position.
   const wxCur: Journey | undefined = useMemo(() => {
     if (!wxRepId) return undefined;
@@ -656,9 +664,11 @@ export default function App() {
       </section>
 
       <section className={`datap ${drawer === 'data' ? 'open' : ''}`}>
-        <AnalysisPanel tracks={tracks} profiles={profiles} reference={anaRef} masterId={master} tEff={tEff}
+        <DataTabs tracks={tracks} profiles={profiles} tEff={tEff} nowS={nowS} exclCV={exclCV} masterId={master} ticked={[...shownSet]} rws={rwsAll} reference={anaRef}
+          onPick={(id) => setSel(id)} onPlay={() => play(1)} playing={playing} onClose={() => setDrawer(null)}
+          route={<AnalysisPanel hideHead tracks={tracks} profiles={profiles} reference={anaRef} masterId={master} tEff={tEff}
           opts={{ shape: anaShape, avg: anaAvg, fast: anaFast, cv: exclCV }} setOpts={{ shape: setAnaShape, avg: setAnaAvg, fast: setAnaFast, cv: setExclCV }}
-          onShowFinishers={() => { if (anaRef) { setShowFleet(false); setShown(anaRef.finishers); } }} onShowAll={() => setShowFleet(true)} onClose={() => setDrawer(null)} />
+          onShowFinishers={() => { if (anaRef) { setShowFleet(false); setShown(anaRef.finishers); } }} onShowAll={() => setShowFleet(true)} onClose={() => setDrawer(null)} />} />
       </section>
 
       <footer className="timeline">
@@ -833,8 +843,8 @@ function DevBlock({ title, d }: { title: string; d: Deviation | null }) {
     </>
   );
 }
-function AnalysisPanel({ tracks, profiles, reference, masterId, tEff, opts, setOpts, onShowFinishers, onShowAll, onClose }: {
-  tracks: Track[]; profiles: Map<string, Profile> | null; reference: Reference | null; masterId: string | null; tEff: number;
+function AnalysisPanel({ hideHead, tracks, profiles, reference, masterId, tEff, opts, setOpts, onShowFinishers, onShowAll, onClose }: {
+  hideHead?: boolean; tracks: Track[]; profiles: Map<string, Profile> | null; reference: Reference | null; masterId: string | null; tEff: number;
   opts: { shape: boolean; avg: boolean; fast: boolean; cv: boolean }; setOpts: { shape(v: boolean): void; avg(v: boolean): void; fast(v: boolean): void; cv(v: boolean): void };
   onShowFinishers(): void; onShowAll(): void; onClose(): void;
 }) {
@@ -851,7 +861,7 @@ function AnalysisPanel({ tracks, profiles, reference, masterId, tEff, opts, setO
   const line = (a: (number | null)[]) => { let d = '', pen = false; a.forEach((v, j) => { if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${X(j).toFixed(1)},${Y(v).toFixed(1)}`; pen = true; }); return d; };
   return (
     <>
-      <div className="info-h"><div className="bn">Route analysis</div><button className="x" onClick={onClose} aria-label="Close">✕</button></div>
+      {!hideHead && <div className="info-h"><div className="bn">Route analysis</div><button className="x" onClick={onClose} aria-label="Close">✕</button></div>}
       <div className="note">Compares every boat with the boats that have finished (within {FINISH_RADIUS_NM} nm of Rodney Bay) by the time on the timeline. Move the timeline and the average changes as more boats arrive.</div>
       <div className="anaopts">
         <label><input type="checkbox" checked={opts.shape} onChange={(e) => setOpts.shape(e.target.checked)} /> Spread of the fleet</label>
