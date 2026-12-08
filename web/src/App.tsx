@@ -70,7 +70,7 @@ export default function App() {
   const [sel, setSel] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [drawer, setDrawer] = useState<null | 'fleet' | 'wx' | 'info' | 'data'>(null);
-  const [wxRepId, setWxRepId] = useState<string | null>(null); // boat whose weather report box is open
+  const [wxOpen, setWxOpen] = useState(false); // weather report box open; it follows the boat under the pointer, else the selected boat
   const [hoverId, setHoverId] = useState<string | null>(null); // desktop: boat under the pointer in the boat selector
   const [mapReady, setMapReady] = useState(false);
   // layers
@@ -273,6 +273,8 @@ export default function App() {
   }, [showRoute, hb, tEff, journey, jIdx, layer]); // eslint-disable-line
   // Other boats: model values from the stored forecast grids at each whole hour (loaded only when needed).
   const [routeWx, setRouteWx] = useState<RouteWx | null>(null);
+  const infoId = hoverId ?? sel ?? hb?.id ?? null; // details shown: the boat under the pointer, else the master boat
+  const wxRepId = wxOpen ? infoId : null;
   useEffect(() => { if (((showRoute && sel && sel !== hb?.id) || (wxRepId && wxRepId !== hb?.id)) && !routeWx) api.routewx().then(setRouteWx).catch(() => {}); }, [showRoute, sel, hb, routeWx, wxRepId]);
   // The weather report for the chosen boat: Hummingbird from its per-report archive, every other boat from the hourly forecast-model grid at its position.
   const wxCur: Journey | undefined = useMemo(() => {
@@ -471,7 +473,6 @@ export default function App() {
   };
 
   /* ---------- panels ---------- */
-  const infoId = hoverId ?? sel ?? hb?.id ?? null; // details shown: the boat under the pointer, else the master boat
   const selBoat = fleetAt.find((b) => b.id === infoId) ?? null;
   const selTrack = tracks.find((t) => t.id === infoId) ?? null;
   const derived = useMemo(() => {
@@ -480,6 +481,12 @@ export default function App() {
     if (hrs <= 0 || hrs > 24) return null;
     return { sog: haversineNm([a[1], a[2]], [b[1], b[2]]) / hrs, cog: bearing([a[1], a[2]], [b[1], b[2]]), hrs };
   }, [selBoat, selTrack]);
+  // Per-boat distance sailed (sum of straight lines between consecutive reports), cumulative so any replay time is a lookup.
+  const cumNm = useMemo(() => {
+    const m = new Map<string, number[]>();
+    for (const t of tracks) { const c = new Array<number>(t.pts.length); let d = 0; for (let k = 0; k < t.pts.length; k++) { if (k) d += haversineNm([t.pts[k - 1][1], t.pts[k - 1][2]], [t.pts[k][1], t.pts[k][2]]); c[k] = d; } m.set(t.id, c); }
+    return m;
+  }, [tracks]);
   // Favourites sit at the top of the boat selector. Hummingbird is a favourite until you un-star it.
   const [favs, setFavs] = useState<string[] | null>(() => { try { const v = localStorage.getItem('favs1'); return v ? JSON.parse(v) : null; } catch { return null; } });
   const favSet = useMemo(() => new Set(favs ?? (hb ? [hb.id] : [])), [favs, hb]);
@@ -572,13 +579,16 @@ export default function App() {
         <div className="opts">
           <label><input type="checkbox" checked={showFleet} onChange={(e) => setShowFleet(e.target.checked)} /> Show all boats</label>
                   </div>
+        <div className="boats-head"><span className="c-tog" /><span className="c-star" /><span className="nm">Boat</span><span className="c-rep">Reports</span><span className="c-dist">Distance</span><span className="c-last">Last report</span></div>
         <ul className="boats" onMouseLeave={() => setHoverId(null)}>
           {list.map((b) => (
             <li key={b.id} className={`${b.sel ? 'sel' : ''} ${b.hb ? 'hbrow' : ''}`} onClick={() => jumpTo(b.id)} onMouseEnter={() => { if (window.innerWidth >= 900) setHoverId(b.id); }}>
               <button role="switch" aria-checked={isShown(b.id)} aria-label={`Show ${b.name} on the map`} className={`tog ${isShown(b.id) ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); toggleShown(b.id); }}><i /></button>
               <button className={`star ${favSet.has(b.id) ? 'on' : ''}`} aria-label={favSet.has(b.id) ? `Remove ${b.name} from favourites` : `Add ${b.name} to favourites`} aria-pressed={favSet.has(b.id)} onClick={(e) => { e.stopPropagation(); toggleFav(b.id); }}>{favSet.has(b.id) ? '★' : '☆'}</button>
               <span className="nm">{b.name}</span>
-              <span className={`ag ${b.stale ? 'bad' : ''}`}>{b.stale ? 'stale · ' : ''}{fmtAgo(tAge - b.t)}</span>
+              <span className="c-rep">{(b.i + 1).toLocaleString()}</span>
+              <span className="c-dist">{nmFmt(cumNm.get(b.id)?.[b.i] ?? 0)} nm</span>
+              <span className={`c-last ${b.stale ? 'bad' : ''}`}>{fmtAgo(tAge - b.t)}</span>
             </li>
           ))}
         </ul>
@@ -624,13 +634,13 @@ export default function App() {
               <tr><td>Heading</td><td>{derived ? `${Math.round(derived.cog)}° ${compass(derived.cog)}` : 'n/a'}</td></tr>
               <tr><td>Reports</td><td>{selTrack.pts.length} stored</td></tr>
             </tbody></table>
-            <button className={`wxrep-btn ${wxRepId === selBoat.id ? 'on' : ''}`} onClick={() => setWxRepId(wxRepId === selBoat.id ? null : selBoat.id)}>Weather report</button>
+            <button className={`wxrep-btn ${wxOpen ? 'on' : ''}`} onClick={() => setWxOpen(!wxOpen)}>Weather report</button>
           </>
         ) : <div className="empty">Tap a boat to see details.</div>}
       </section>
 
       <section className={`wxrep ${wxRepId ? 'open' : ''}`}>
-        <div className="info-h"><div className="bn">Weather report{wxRepId ? ` · ${tracks.find((t) => t.id === wxRepId)?.name ?? ''}` : ''}</div><button className="x" onClick={() => setWxRepId(null)} aria-label="Close">✕</button></div>
+        <div className="info-h"><div className="bn">Weather report{wxRepId ? ` · ${tracks.find((t) => t.id === wxRepId)?.name ?? ''}` : ''}</div><button className="x" onClick={() => setWxOpen(false)} aria-label="Close">✕</button></div>
         <WxPanel cur={wxCur} loading={!!wxRepId && wxRepId !== hb?.id && !routeWx} tEff={tEff} />
       </section>
 
