@@ -262,3 +262,10 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
   .sb-closed .info { display: none !important; }
   .sb-closed .info.hov { display: block !important; left: 12px; top: 64px; }
 }
+
+.wxrep-btn { margin-top: 8px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.06); font-weight: 600; font-size: 13px; cursor: pointer; width: 100%; }
+.wxrep-btn.on { background: var(--hb); border-color: var(--hb); }
+.wxrep { position: absolute; z-index: 12; left: 636px; top: 12px; width: 320px; max-height: calc(54% - 12px); overflow-y: auto; padding: 12px; background: var(--panel); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: 12px; }
+.wxrep:not(.open) { display: none; }
+@media (min-width: 900px) { .sb-closed .wxrep { left: 324px; } .sb-closed .wxrep.open { top: 64px; left: 324px; } }
+@media (max-width: 899px) { .wxrep { left: 8px; right: 8px; width: auto; top: auto; bottom: calc(var(--tl) + var(--nav) + 8px); max-height: 52vh; z-index: 31; } }

@@ -70,6 +70,7 @@ export default function App() {
   const [sel, setSel] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [drawer, setDrawer] = useState<null | 'fleet' | 'wx' | 'info' | 'data'>(null);
+  const [wxRep, setWxRep] = useState(false); // weather report box open
   const [hoverId, setHoverId] = useState<string | null>(null); // desktop: boat under the pointer in the boat selector
   const [mapReady, setMapReady] = useState(false);
   // layers
@@ -623,9 +624,14 @@ export default function App() {
               <tr><td>Heading</td><td>{derived ? `${Math.round(derived.cog)}° ${compass(derived.cog)}` : 'n/a'}</td></tr>
               <tr><td>Reports</td><td>{selTrack.pts.length} stored</td></tr>
             </tbody></table>
-            {selBoat.hb && <WxPanel journey={journey} idx={jIdx} tEff={tEff} />}
+            {selBoat.hb && <button className={`wxrep-btn ${wxRep ? 'on' : ''}`} onClick={() => setWxRep(!wxRep)}>Weather report</button>}
           </>
         ) : <div className="empty">Tap a boat to see details.</div>}
+      </section>
+
+      <section className={`wxrep ${wxRep && selBoat?.hb ? 'open' : ''}`}>
+        <div className="info-h"><div className="bn">Weather report</div><button className="x" onClick={() => setWxRep(false)} aria-label="Close">✕</button></div>
+        <WxPanel journey={journey} idx={jIdx} tEff={tEff} />
       </section>
 
       <section className={`datap ${drawer === 'data' ? 'open' : ''}`}>
