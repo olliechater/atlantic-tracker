@@ -70,7 +70,7 @@ export default function App() {
   const [sel, setSel] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [drawer, setDrawer] = useState<null | 'fleet' | 'wx' | 'info' | 'data'>(null);
-  const [wxRep, setWxRep] = useState(false); // weather report box open
+  const [wxRepId, setWxRepId] = useState<string | null>(null); // boat whose weather report box is open
   const [hoverId, setHoverId] = useState<string | null>(null); // desktop: boat under the pointer in the boat selector
   const [mapReady, setMapReady] = useState(false);
   // layers
@@ -273,7 +273,16 @@ export default function App() {
   }, [showRoute, hb, tEff, journey, jIdx, layer]); // eslint-disable-line
   // Other boats: model values from the stored forecast grids at each whole hour (loaded only when needed).
   const [routeWx, setRouteWx] = useState<RouteWx | null>(null);
-  useEffect(() => { if (showRoute && sel && sel !== hb?.id && !routeWx) api.routewx().then(setRouteWx).catch(() => {}); }, [showRoute, sel, hb, routeWx]);
+  useEffect(() => { if (((showRoute && sel && sel !== hb?.id) || (wxRepId && wxRepId !== hb?.id)) && !routeWx) api.routewx().then(setRouteWx).catch(() => {}); }, [showRoute, sel, hb, routeWx, wxRepId]);
+  // The weather report for the chosen boat: Hummingbird from its per-report archive, every other boat from the hourly forecast-model grid at its position.
+  const wxCur: Journey | undefined = useMemo(() => {
+    if (!wxRepId) return undefined;
+    if (wxRepId === hb?.id) return journey[jIdx];
+    const rw = routeWx?.boats[wxRepId]; if (!rw) return undefined;
+    let k = -1; for (let i = 0; i < rw.t.length && rw.t[i] <= tEff; i++) k = i;
+    if (k < 0) return undefined;
+    return { ts_utc: new Date(rw.t[k] * 1000).toISOString(), lat: 0, lon: 0, sog_kn: null, cog_deg: null, weather: Object.fromEntries(Object.keys(rw.v).map((v) => [v, rw.v[v][k]])), weather_kind: null, weather_provenance: null, weather_status: 'ok' };
+  }, [wxRepId, hb, journey, jIdx, routeWx, tEff]);
   const selGrad = useMemo(() => {
     if (!showRoute || !sel || sel === hb?.id || !routeWx) return null;
     const tr = tracks.find((x) => x.id === sel), rw = routeWx.boats[sel]; if (!tr || !rw) return null;
@@ -615,14 +624,14 @@ export default function App() {
               <tr><td>Heading</td><td>{derived ? `${Math.round(derived.cog)}° ${compass(derived.cog)}` : 'n/a'}</td></tr>
               <tr><td>Reports</td><td>{selTrack.pts.length} stored</td></tr>
             </tbody></table>
-            {selBoat.hb && <button className={`wxrep-btn ${wxRep ? 'on' : ''}`} onClick={() => setWxRep(!wxRep)}>Weather report</button>}
+            <button className={`wxrep-btn ${wxRepId === selBoat.id ? 'on' : ''}`} onClick={() => setWxRepId(wxRepId === selBoat.id ? null : selBoat.id)}>Weather report</button>
           </>
         ) : <div className="empty">Tap a boat to see details.</div>}
       </section>
 
-      <section className={`wxrep ${wxRep && selBoat?.hb ? 'open' : ''}`}>
-        <div className="info-h"><div className="bn">Weather report</div><button className="x" onClick={() => setWxRep(false)} aria-label="Close">✕</button></div>
-        <WxPanel journey={journey} idx={jIdx} tEff={tEff} />
+      <section className={`wxrep ${wxRepId ? 'open' : ''}`}>
+        <div className="info-h"><div className="bn">Weather report{wxRepId ? ` · ${tracks.find((t) => t.id === wxRepId)?.name ?? ''}` : ''}</div><button className="x" onClick={() => setWxRepId(null)} aria-label="Close">✕</button></div>
+        <WxPanel cur={wxCur} loading={!!wxRepId && wxRepId !== hb?.id && !routeWx} tEff={tEff} />
       </section>
 
       <section className={`datap ${drawer === 'data' ? 'open' : ''}`}>
@@ -768,13 +777,13 @@ function cell(j: Journey | undefined, r: (typeof ROWS)[number]) {
   const tag = j?.weather_provenance?.[r.keys[0][0]]; const t = tag ? (tag.includes('reanalysis') ? 'R' : 'M') : '';
   return { text: any ? parts.join(' · ') : null, tag: t, title: tag };
 }
-function WxPanel({ journey, idx, tEff }: { journey: Journey[]; idx: number; tEff: number }) {
-  const cur = journey[idx];
-  if (!cur) return <div className="wxp"><div className="note">No route weather before the first report.</div></div>;
+function WxPanel({ cur, loading, tEff }: { cur: Journey | undefined; loading: boolean; tEff: number }) {
+  if (loading) return <div className="wxp"><div className="note">Loading…</div></div>;
+  if (!cur) return <div className="wxp"><div className="note">No weather before the first report.</div></div>;
   const ts = Date.parse(cur.ts_utc) / 1000;
   return (
     <div className="wxp">
-      <div className="wxp-h">Weather at report <b>{fmtLocal(ts)}</b>{tEff - ts > 5 * 3600 && <span className="warn"> (no newer report)</span>}</div>
+      <div className="wxp-h">Weather at <b>{fmtLocal(ts)}</b>{tEff - ts > 5 * 3600 && <span className="warn"> (no newer data)</span>}</div>
       <table className="kv wxt">
         <tbody>{ROWS.map((r) => { const a = cell(cur, r); if (!a?.text && !cur.weather) return null;
           return (<tr key={r.label}><td>{r.label}</td><td title={a?.title}>{a?.text ?? <span className="na">n/a</span>}</td></tr>); })}</tbody></table>
