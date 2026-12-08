@@ -71,7 +71,6 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [drawer, setDrawer] = useState<null | 'fleet' | 'wx' | 'info' | 'data'>(null);
   const [hoverId, setHoverId] = useState<string | null>(null); // desktop: boat under the pointer in the boat selector
-  const [pinned, setPinned] = useState<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
   // layers
   const [layerId, setLayerId] = useState('rain');
@@ -620,12 +619,11 @@ export default function App() {
             <table className="kv"><tbody>
               <tr><td>Position</td><td>{fmtPos(selBoat.lat, selBoat.lon)}</td></tr>
               <tr><td>Reported</td><td>{fmtLocal(selBoat.t)}</td></tr>
-              <tr><td>Speed</td><td>{derived ? `${derived.sog.toFixed(1)} kn` : 'n/a'} {derived && <i className="calc">calculated from last two reports ({derived.hrs.toFixed(0)} h apart)</i>}</td></tr>
-              <tr><td>Heading</td><td>{derived ? `${Math.round(derived.cog)}° ${compass(derived.cog)}` : 'n/a'} {derived && <i className="calc">course made good</i>}</td></tr>
+              <tr><td>Speed</td><td>{derived ? `${derived.sog.toFixed(1)} kn` : 'n/a'}</td></tr>
+              <tr><td>Heading</td><td>{derived ? `${Math.round(derived.cog)}° ${compass(derived.cog)}` : 'n/a'}</td></tr>
               <tr><td>Reports</td><td>{selTrack.pts.length} stored</td></tr>
             </tbody></table>
-            {selBoat.hb && <WxPanel journey={journey} idx={jIdx} pinned={pinned} setPinned={setPinned} tEff={tEff} />}
-            <div className="note">YB provides position only. Speed and heading are derived from consecutive reports and are not instrument data.</div>
+            {selBoat.hb && <WxPanel journey={journey} idx={jIdx} tEff={tEff} />}
           </>
         ) : <div className="empty">Tap a boat to see details.</div>}
       </section>
@@ -773,22 +771,17 @@ function cell(j: Journey | undefined, r: (typeof ROWS)[number]) {
   const tag = j?.weather_provenance?.[r.keys[0][0]]; const t = tag ? (tag.includes('reanalysis') ? 'R' : 'M') : '';
   return { text: any ? parts.join(' · ') : null, tag: t, title: tag };
 }
-function WxPanel({ journey, idx, pinned, setPinned, tEff }: { journey: Journey[]; idx: number; pinned: number | null; setPinned(v: number | null): void; tEff: number }) {
-  const cur = journey[idx]; const pin = pinned != null ? journey[pinned] : undefined;
+function WxPanel({ journey, idx, tEff }: { journey: Journey[]; idx: number; tEff: number }) {
+  const cur = journey[idx];
   if (!cur) return <div className="wxp"><div className="note">No route weather before the first report.</div></div>;
   const ts = Date.parse(cur.ts_utc) / 1000;
   return (
     <div className="wxp">
       <div className="wxp-h">Weather at report <b>{fmtLocal(ts)}</b>{tEff - ts > 5 * 3600 && <span className="warn"> (no newer report)</span>}</div>
-      <table className="kv wxt"><thead><tr><td />{pin && <td className="pinh">Pinned<br /><small>{fmtLocal(Date.parse(pin.ts_utc) / 1000, false)}</small></td>}<td>{pin ? 'This' : ''}</td></tr></thead>
-        <tbody>{ROWS.map((r) => { const a = cell(cur, r), b = pin ? cell(pin, r) : null; if (!a?.text && !b?.text && !cur.weather) return null;
-          return (<tr key={r.label}><td>{r.label}</td>{pin && <td>{b?.text ?? <span className="na">n/a</span>}</td>}<td title={a?.title}>{a?.text ?? <span className="na">n/a</span>} {a?.tag && <sup className="tg">{a.tag}</sup>}</td></tr>); })}</tbody></table>
+      <table className="kv wxt">
+        <tbody>{ROWS.map((r) => { const a = cell(cur, r); if (!a?.text && !cur.weather) return null;
+          return (<tr key={r.label}><td>{r.label}</td><td title={a?.title}>{a?.text ?? <span className="na">n/a</span>}</td></tr>); })}</tbody></table>
       {!cur.weather && <div className="warn">{cur.weather_status}</div>}
-      {cur.weather && cur.weather_status !== 'ok' && <div className="warn">{cur.weather_status}</div>}
-      <div className="pinrow">
-        <button onClick={() => setPinned(pinned === idx ? null : idx)}>{pinned === idx ? 'Unpin' : pinned != null ? 'Pin this instead' : 'Pin to compare'}</button>
-      </div>
-      <div className="note"><sup className="tg">R</sup> ERA5 reanalysis · <sup className="tg">M</sup> model archive. Model-derived values for the position, not measured on the boat.</div>
     </div>
   );
 }
