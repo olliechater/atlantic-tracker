@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, wxSource, type GridMeta, type GridValues, type Journey, type RouteWx, type Status, type Track } from './api';
 import { LAYERS, layerById, colorCss, type LayerDef } from './colors';
-import { SATS, satFor, useSatAny, useSatPreload, useFineRain, HazardsPanel, type SatId } from './Extras';
+import { SATS, satFor, useSatAny, useSatPreload, useFineRain, type SatId } from './Extras';
 import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
 
@@ -597,17 +597,8 @@ export default function App() {
           {layer.dir && <label><input type="checkbox" checked={dirArrows} onChange={(e) => setDirArrows(e.target.checked)} /> Direction arrows</label>}
           <label><input type="checkbox" checked={showRoute} onChange={(e) => setShowRoute(e.target.checked)} /> Route weather</label>
         </div>
-        {sat && <div className="lnote">{sat.kind === 'image' ? 'Stored copy of a NASA GIBS satellite observation' : 'Satellite observation (NASA GIBS)'}, image time {sat.iso}{sat.clamped ? ' UTC, newest available (imagery lags real time)' : ' UTC'}.{satStat && satStat.total > 0 ? ` Tiles ${satStat.ok}/${satStat.total} loaded${satStat.bad ? `, ${satStat.bad} failed` : ''}.` : ''}</div>}
         {view !== 'sat' && <Legend layer={layer} />}
-        <div className="wx-h">Warnings</div>
-        <HazardsPanel />
-        <div className="src">
-          {gridAvailable
-            ? <><b>Map overlay:</b> current forecast model (latest run{gridData?.run ? ` ${fmtLocal(Date.parse(gridData.run) / 1000)}` : ''}), not measured.</>
-            : <span className="warn">No gridded weather stored for {fmtLocal(tEff)}{meta?.hours.length ? ` (stored ${fmtLocal(Date.parse(meta.hours[0] + ':00Z') / 1000)} → ${fmtLocal(Date.parse(meta.hours[meta.hours.length - 1] + ':00Z') / 1000)})` : ' yet'}.</span>}
-          <br /><b>Data:</b> {wxSrc === 'noaa' ? 'NOAA GFS forecast model (36°S–76°N, 130°W–60°E)' : 'Open-Meteo forecast model (race area only, 0–50°N, 84°W–0°)'}{' '}— ocean currents and rain probability come from Open-Meteo, everything else from NOAA. Satellite: NASA GIBS.
-          <br /><b>Route line:</b> coloured by {layer.label.toLowerCase()} (stepped). Hummingbird: at each report, from reanalysis / model archive. Other boats: hourly forecast-model grid at their position. Grey where there is no value.
-        </div>
+        {!gridAvailable && <div className="src"><span className="warn">No gridded weather stored for {fmtLocal(tEff)}{meta?.hours.length ? ` (stored ${fmtLocal(Date.parse(meta.hours[0] + ':00Z') / 1000)} → ${fmtLocal(Date.parse(meta.hours[meta.hours.length - 1] + ':00Z') / 1000)})` : ' yet'}.</span></div>}
       </section>
 
       <section className={`info ${drawer === 'info' ? 'open' : ''} ${hoverId ? 'hov' : ''}`}>
