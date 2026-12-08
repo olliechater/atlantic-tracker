@@ -701,8 +701,8 @@ function Legend({ layer }: { layer: LayerDef }) {
     <div className="legend"><div className="bar" style={{ background: `linear-gradient(90deg,${grad})` }} />
       {layer.ticks
         ? <div className="ticks">{layer.ticks.map((t) => <span key={t} style={{ left: `${pos(t)}%` }}>{t}</span>)}</div>
-        : <div className="lab"><span>{lo}</span><span>{layer.label} ({layer.unit})</span><span>{hi}+</span></div>}
-      {layer.ticks && <div className="lab"><span /><span>{layer.label} ({layer.unit})</span><span /></div>}
+        : <div className="lab"><span>{lo}</span><span>{layer.label.includes(layer.unit) ? layer.label : `${layer.label} (${layer.unit})`}</span><span>{hi}+</span></div>}
+      {layer.ticks && <div className="lab"><span /><span>{layer.label.includes(layer.unit) ? layer.label : `${layer.label} (${layer.unit})`}</span><span /></div>}
       {layer.note && <div className="lnote">{layer.note}</div>}</div>
   );
 }
