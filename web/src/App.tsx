@@ -222,21 +222,15 @@ export default function App() {
   const master = sel ?? hb?.id ?? null; // the boat you are looking at: Hummingbird at launch, or the one you click
   const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => showFleet || shownSet.has(b.id)).map(({ i, ...b }) => ({ ...b, hb: b.id === master })), [fleetAt, showFleet, shownSet, master]); // the master boat gets the emphasised marker
 
+  // The master boat (Hummingbird at launch, or whichever boat you click) gets the thick line; every boat is treated the same.
   const hbTrack = useMemo<[number, number][]>(() => {
-    if (!hb || master !== hb.id || !isShown(hb.id)) return []; // thick path only while Hummingbird is the master boat
-    const i = lastAtOrBefore(hb.pts, tEff);
-    return hb.pts.slice(0, i + 1).map(([, la, lo]) => [la, lo]);
-  }, [hb, tEff, master, shownSet, showFleet]); // eslint-disable-line
+    const t = master ? tracks.find((x) => x.id === master) : null;
+    if (!t || !isShown(t.id)) return [];
+    return t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo]);
+  }, [tracks, master, tEff, shownSet, showFleet]); // eslint-disable-line
   const otherTracks = useMemo<[number, number][][]>(() => {
     return tracks.filter((t) => t.id !== master && isShown(t.id)).map((t) => t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo])).filter((t) => t.length > 1);
   }, [tracks, master, shownSet, showFleet, Math.floor(tEff / 1800)]); // eslint-disable-line
-
-  // Any boat picked from the list gets its own highlighted trail up to the selected time (Hummingbird keeps its gold one).
-  const selTrackPts = useMemo<[number, number][]>(() => {
-    if (!sel || sel === hb?.id || !isShown(sel)) return [];
-    const t = tracks.find((x) => x.id === sel); if (!t) return [];
-    return t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo]);
-  }, [sel, tracks, hb, tEff, shownSet, showFleet]); // eslint-disable-line
 
   const jIdx = useMemo(() => { let r = -1; for (let i = 0; i < journey.length; i++) { if (Date.parse(journey[i].ts_utc) / 1000 <= tEff) r = i; else break; } return r; }, [journey, tEff]);
   const route: RoutePt[] = useMemo(() => {
@@ -531,7 +525,7 @@ export default function App() {
       {splash && <div className="splash"><div className="sp-t">Atlantic Race Tracker</div><div className="sp-s">Loading satellite clouds…</div>
         <div className="sp-bar"><i style={{ width: `${Math.round((100 * pre.done) / pre.total)}%` }} /></div>
         <div className="sp-n">{pre.done} / {pre.total} pictures</div><button className="sp-skip" onClick={() => setSkipSplash(true)}>Skip</button></div>}
-      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet} selTrack={selTrackPts} hbTrack={hbTrack} hbGrad={hbGrad} selGrad={selGrad} allTracks={otherTracks}
+      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet} selTrack={[]} hbTrack={hbTrack} hbGrad={master === hb?.id ? hbGrad : selGrad} selGrad={null} allTracks={otherTracks}
         route={route} showRoute={showRoute} layer={layer} grid={fineRain ? fineRain.grid : g} scalar={fineRain ? fineRain.values : scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
         pressure={gd?.pressure_hpa ?? null} pressureGrid={g} showIsobars={isobars && gridAvailable} dirArrows={arrows}
         windField={gridAvailable ? windField : null} currentField={gridAvailable ? currentField : null}
