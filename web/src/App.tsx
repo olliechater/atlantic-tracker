@@ -212,9 +212,10 @@ export default function App() {
   const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => showFleet || b.hb || b.sel).map(({ i, ...b }) => b), [fleetAt, showFleet]);
 
   const hbTrack = useMemo<[number, number][]>(() => {
-    if (!hb) return []; const i = lastAtOrBefore(hb.pts, tEff);
+    if (!hb || (sel && sel !== hb.id)) return []; // another boat is selected: hide Hummingbird's path
+    const i = lastAtOrBefore(hb.pts, tEff);
     return hb.pts.slice(0, i + 1).map(([, la, lo]) => [la, lo]);
-  }, [hb, tEff]);
+  }, [hb, tEff, sel]);
   const otherTracks = useMemo<[number, number][][]>(() => {
     if (!allTracks) return [];
     return tracks.filter((t) => t.id !== hb?.id).map((t) => t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo])).filter((t) => t.length > 1);
