@@ -4,7 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import landFill from './land-fill.json'; // Natural Earth 50m land, pre-split at the antimeridian and into 10-degree pieces (tools/make-land.mjs)
 import landLines from './land-lines.json';
 import type { GridSpec, GridValues } from './api';
-import { colorExpr, type LayerDef } from './colors';
+import { type LayerDef } from './colors';
 import { Particles, type Field } from './particles';
 import { ISLANDS } from './islands';
 import { bilinear, gridCorners, isolines, renderScalar, scalarSize } from './geo';
@@ -22,7 +22,7 @@ export interface MapHandle {
 interface Props {
   fleet: FleetPt[]; showFleet: boolean;
   hbTrack: [number, number][]; selTrack: [number, number][]; allTracks: [number, number][][];
-  route: RoutePt[]; showRoute: boolean; layer: LayerDef;
+  route: RoutePt[]; showRoute: boolean; hbGrad: { p: number; c: string }[] | null; layer: LayerDef;
   grid: GridSpec | null; scalar: GridValues | null; showScalar: boolean; showNumbers: boolean;
   sat: { url: string; maxzoom: number; kind?: 'image'; bbox?: { west: number; south: number; east: number; north: number } } | null;
   pressure: GridValues | null; pressureGrid: GridSpec | null; showIsobars: boolean; // pressure always comes on the 2 degree grid, even when the rain layer is drawn on the fine one
@@ -122,12 +122,12 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addSource('seltrack', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'seltrack-case', type: 'line', source: 'seltrack', paint: { 'line-color': '#000', 'line-opacity': 0.5, 'line-width': 6 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
       map.addLayer({ id: 'seltrack', type: 'line', source: 'seltrack', paint: { 'line-color': '#4de1ff', 'line-width': 3.2 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
-      map.addSource('hbtrack', { type: 'geojson', data: EMPTY as any });
-      map.addLayer({ id: 'hbtrack-case', type: 'line', source: 'hbtrack', paint: { 'line-color': '#000', 'line-opacity': 0.5, 'line-width': 6 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
-      map.addLayer({ id: 'hbtrack', type: 'line', source: 'hbtrack', paint: { 'line-color': '#ffb300', 'line-width': 3.2 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+      map.addSource('hbtrack', { type: 'geojson', data: EMPTY as any, lineMetrics: true });
+      map.addLayer({ id: 'hbtrack-case', type: 'line', source: 'hbtrack', paint: { 'line-color': '#000', 'line-opacity': 0.55, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 7, 8, 11] }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+      map.addLayer({ id: 'hbtrack', type: 'line', source: 'hbtrack', paint: { 'line-color': '#ffb300', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 4.5, 8, 7.5] }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
       map.addSource('route', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'route-arrows', type: 'symbol', source: 'route', filter: ['has', 'rot'], layout: { 'icon-image': 'arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 3, 0.3, 8, 0.6], 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': '#ffffff', 'icon-halo-color': '#000', 'icon-halo-width': 1.2 } });
-      map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3.2, 8, 7], 'circle-color': ['case', ['has', 'v'], '#ffb300', '#8a98a5'], 'circle-stroke-color': '#0a2236', 'circle-stroke-width': 1.2, 'circle-opacity': 0.95 } });
+      map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 5, 8, 8], 'circle-color': '#ffffff', 'circle-opacity': 0, 'circle-stroke-width': 0 } });
       map.moveLayer('route-arrows', 'route-pts'); // arrows above dots
       map.addSource('fleet', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'fleet', type: 'circle', source: 'fleet', filter: ['==', ['get', 'hb'], 0], paint: { 'circle-radius': ['case', ['==', ['get', 'sel'], 1], 7, 4.2], 'circle-color': ['case', ['==', ['get', 'stale'], 1], '#5d7080', '#7fd1ff'], 'circle-stroke-color': ['case', ['==', ['get', 'sel'], 1], '#fff', '#06141f'], 'circle-stroke-width': ['case', ['==', ['get', 'sel'], 1], 2, 1] } });
@@ -161,8 +161,8 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
   useEffect(() => { if (!ready) return; src('tracks')?.setData(fc(p.allTracks.map((t) => line(t.map(([la, lo]) => [lo, la])))) as any); }, [ready, p.allTracks]);
   useEffect(() => { if (!ready) return; src('route')?.setData(fc(p.showRoute ? p.route.map((r) => pt(r.lon, r.lat, { idx: r.idx, ...(r.v != null ? { v: r.v } : {}), ...(r.rot != null ? { rot: r.rot } : {}) })) : []) as any); }, [ready, p.route, p.showRoute]);
   useEffect(() => { const m = mapRef.current; if (!ready || !m) return;
-    m.setPaintProperty('route-pts', 'circle-color', ['case', ['has', 'v'], colorExpr(p.layer.stops, 'v'), '#8a98a5']);
-  }, [ready, p.layer]);
+    m.setPaintProperty('hbtrack', 'line-gradient', p.hbGrad && p.hbGrad.length >= 2 ? ['interpolate', ['linear'], ['line-progress'], ...p.hbGrad.flatMap((s) => [s.p, s.c])] : undefined);
+  }, [ready, p.hbGrad]);
   // Grid of numbers: values at lattice nodes in view; denser lattice (bilinear between model points) as you zoom in.
   useEffect(() => {
     const m = mapRef.current; if (!ready || !m) return;
