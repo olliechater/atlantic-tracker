@@ -11,7 +11,7 @@ import { bilinear, gridCorners, isolines, renderScalar, scalarSize } from './geo
 const isoMemo = new WeakMap<object, any[]>(); // one pressure array per hour: replaying an hour never recomputes its lines
 const isoCached = (v: any, g: GridSpec) => { let r = isoMemo.get(v); if (!r) isoMemo.set(v, (r = isolines(v, g, 2, 4, [850, 1100]))); return r; };
 
-export interface FleetPt { id: string; name: string; lat: number; lon: number; t: number; stale: boolean; hb: boolean; sel: boolean }
+export interface FleetPt { id: string; name: string; lat: number; lon: number; t: number; stale: boolean; hb: boolean; sel: boolean; hdg: number }
 export interface RoutePt { idx: number; lat: number; lon: number; v: number | null; rot: number | null }
 export interface MapHandle {
   fitBoats(pts: [number, number][], maxZoom?: number): void;
@@ -41,6 +41,12 @@ function arrowImage(): ImageData {
   return x.getImageData(0, 0, s, s);
 }
 
+/** Isosceles triangle, apex up (rotated to the direction of travel by icon-rotate). */
+function boatImage(): ImageData {
+  const w = 40, h = 48, c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d')!;
+  x.fillStyle = '#fff'; x.beginPath(); x.moveTo(w / 2, 4); x.lineTo(w - 7, h - 6); x.lineTo(7, h - 6); x.closePath(); x.fill();
+  return x.getImageData(0, 0, w, h);
+}
 
 const tileLon = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
 const tileLat = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
@@ -95,6 +101,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       for (let lon = -180; lon <= 180; lon += 10) grat.push(line([[lon, -80], [lon, 80]]));
       for (let lat = -80; lat <= 80; lat += 10) grat.push(line([[-180, lat], [180, lat]]));
       map.addImage('arrow', arrowImage(), { sdf: true });
+      map.addImage('boat', boatImage(), { sdf: true });
       // The colour map is drawn straight into a canvas source (no PNG encode/decode per frame, which is what made replay choppy).
       ovCv.current = document.createElement('canvas'); ovCv.current.width = ovCv.current.height = 1;
       map.addSource('overlay', { type: 'canvas', canvas: ovCv.current, animate: false, coordinates: gridCorners({ latMin: 0, latMax: 50, lonMin: -84, lonMax: 0 } as GridSpec) } as any);
@@ -130,10 +137,10 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 5, 8, 8], 'circle-color': '#ffffff', 'circle-opacity': 0, 'circle-stroke-width': 0 } });
       map.moveLayer('route-arrows', 'route-pts'); // arrows above dots
       map.addSource('fleet', { type: 'geojson', data: EMPTY as any });
-      map.addLayer({ id: 'fleet', type: 'circle', source: 'fleet', filter: ['==', ['get', 'hb'], 0], paint: { 'circle-radius': ['case', ['==', ['get', 'sel'], 1], 7, 4.2], 'circle-color': ['case', ['==', ['get', 'stale'], 1], '#5d7080', '#7fd1ff'], 'circle-stroke-color': ['case', ['==', ['get', 'sel'], 1], '#fff', '#06141f'], 'circle-stroke-width': ['case', ['==', ['get', 'sel'], 1], 2, 1] } });
+      map.addLayer({ id: 'fleet', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 0], layout: { 'icon-image': 'boat', 'icon-size': ['case', ['==', ['get', 'sel'], 1], 0.42, 0.3], 'icon-rotate': ['get', 'hdg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': ['case', ['==', ['get', 'stale'], 1], '#5d7080', '#7fd1ff'], 'icon-halo-color': ['case', ['==', ['get', 'sel'], 1], '#ffffff', '#06141f'], 'icon-halo-width': ['case', ['==', ['get', 'sel'], 1], 2, 1] } });
       map.addLayer({ id: 'fleet-labels', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 0], minzoom: 4.6, layout: { 'text-field': ['get', 'name'], 'text-font': ['Aeonik-Medium'], 'text-size': 11, 'text-offset': [0, 0.9], 'text-anchor': 'top', 'text-optional': true }, paint: { 'text-color': '#cfe8ff', 'text-halo-color': '#06141f', 'text-halo-width': 1.4 } });
       map.addLayer({ id: 'hb-halo', type: 'circle', source: 'fleet', filter: ['==', ['get', 'hb'], 1], paint: { 'circle-radius': 17, 'circle-color': '#ff3b30', 'circle-opacity': 0.25, 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 1.5 } });
-      map.addLayer({ id: 'hb', type: 'circle', source: 'fleet', filter: ['==', ['get', 'hb'], 1], paint: { 'circle-radius': 8, 'circle-color': '#ff3b30', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
+      map.addLayer({ id: 'hb', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 1], layout: { 'icon-image': 'boat', 'icon-size': 0.62, 'icon-rotate': ['get', 'hdg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': '#ff3b30', 'icon-halo-color': '#ffffff', 'icon-halo-width': 2.5 } });
       map.addLayer({ id: 'hb-label', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 1], layout: { 'text-field': ['get', 'name'], 'text-font': ['Aeonik-Medium'], 'text-size': 14, 'text-offset': [0, 1.6], 'text-anchor': 'top', 'text-allow-overlap': true }, paint: { 'text-color': '#fff', 'text-halo-color': '#06141f', 'text-halo-width': 2 } });
 
       const pickBoat = (e: any) => { const f = e.features?.[0]; if (f) cb.current.onPickBoat(String(f.properties.id)); };
@@ -154,7 +161,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
   const src = (id: string) => mapRef.current?.getSource(id) as maplibregl.GeoJSONSource | undefined;
 
   useEffect(() => { if (!ready) return;
-    src('fleet')?.setData(fc(p.showFleet ? p.fleet.map((b) => pt(b.lon, b.lat, { id: b.id, name: b.name, stale: b.stale ? 1 : 0, hb: b.hb ? 1 : 0, sel: b.sel ? 1 : 0 })) : p.fleet.filter((b) => b.hb || b.sel).map((b) => pt(b.lon, b.lat, { id: b.id, name: b.name, stale: b.stale ? 1 : 0, hb: b.hb ? 1 : 0, sel: b.sel ? 1 : 0 }))) as any);
+    src('fleet')?.setData(fc(p.showFleet ? p.fleet.map((b) => pt(b.lon, b.lat, { id: b.id, name: b.name, stale: b.stale ? 1 : 0, hb: b.hb ? 1 : 0, sel: b.sel ? 1 : 0, hdg: b.hdg })) : p.fleet.filter((b) => b.hb || b.sel).map((b) => pt(b.lon, b.lat, { id: b.id, name: b.name, stale: b.stale ? 1 : 0, hb: b.hb ? 1 : 0, sel: b.sel ? 1 : 0, hdg: b.hdg }))) as any);
   }, [ready, p.fleet, p.showFleet]);
   useEffect(() => { if (!ready) return; src('seltrack')?.setData(fc(p.selTrack.length > 1 ? [line(p.selTrack.map(([la, lo]) => [lo, la]))] : []) as any); }, [ready, p.selTrack]);
   useEffect(() => { if (!ready) return; src('hbtrack')?.setData(fc(p.hbTrack.length > 1 ? [line(p.hbTrack.map(([la, lo]) => [lo, la]))] : []) as any); }, [ready, p.hbTrack]);

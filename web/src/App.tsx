@@ -202,7 +202,13 @@ export default function App() {
     const i = lastAtOrBefore(tr.pts, tEff);
     if (i < 0) return null;
     const [t, lat, lon] = tr.pts[i];
-    return { id: tr.id, name: tr.name, lat, lon, t, stale: tAge - t > STALE_S, hb: tr.id === hb?.id, sel: tr.id === sel, i };
+    // Heading = bearing from the last earlier fix that is at least ~0.3 nm away (so GPS jitter at anchor doesn't spin the icon).
+    let hdg = 0;
+    for (let k = i - 1; k >= 0 && k >= i - 12; k--) {
+      const dy = lat - tr.pts[k][1], dx = (lon - tr.pts[k][2]) * Math.cos((lat * Math.PI) / 180);
+      if (Math.hypot(dx, dy) * 60 >= 0.3) { hdg = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360; break; }
+    }
+    return { id: tr.id, name: tr.name, lat, lon, t, stale: tAge - t > STALE_S, hb: tr.id === hb?.id, sel: tr.id === sel, hdg, i };
   }).filter((x): x is NonNullable<typeof x> => !!x), [tracks, tEff, tAge, hb, sel]);
   const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => showFleet || b.hb || b.sel).map(({ i, ...b }) => b), [fleetAt, showFleet]);
 
