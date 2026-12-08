@@ -17,7 +17,7 @@ export const median = (a: number[]) => { if (!a.length) return NaN; const s = [.
 export const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
 const fin: [number, number] = [FINISH.lat, FINISH.lon];
 
-/** Boats that count: not via Cabo Verde (when asked) and not abandoned (no report for `staleS` before `nowS`, and never finished). */
+/** Boats that count: not via Cape Verde (when asked) and not abandoned (no report for `staleS` before `nowS`, and never finished). */
 export function eligible(tracks: TrackLite[], profiles: Map<string, Profile>, nowS: number, exclCV: boolean, staleS = 72 * 3600): TrackLite[] {
   return tracks.filter((t) => {
     const p = profiles.get(t.id); if (!p || !t.pts.length) return false;

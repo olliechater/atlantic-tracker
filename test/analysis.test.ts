@@ -35,7 +35,7 @@ test('reference only uses boats that have finished by the chosen time, and chang
   assert.equal(r3.fastest.id, 'a');
 });
 
-test('boats that pass Cabo Verde are left out of the reference when asked', () => {
+test('boats that pass Cape Verde are left out of the reference when asked', () => {
   const a = boat('a', 0, 300);
   const via: [number, number][] = [[START.lat, START.lon], [16.5, -23.5], [FINISH.lat, FINISH.lon]]; const pts: Fix[] = [];
   for (let i = 0; i <= 80; i++) { const f = i / 80, seg = f < 0.5 ? 0 : 1, g = f < 0.5 ? f * 2 : (f - 0.5) * 2; pts.push([1_000_000 + f * 320 * 3600, lerp(via[seg][0], via[seg + 1][0], g), lerp(via[seg][1], via[seg + 1][1], g)]); }

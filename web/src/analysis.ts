@@ -68,7 +68,7 @@ export interface Reference {
 }
 const smooth = (a: number[], w = 3) => a.map((_, i) => { let s = 0, n = 0; for (let k = i - w; k <= i + w; k++) if (k >= 0 && k < a.length) { s += a[k]; n++; } return s / n; });
 
-/** Average / spread / fastest of everyone who has finished by `tNow` (optionally leaving out boats that went via Cabo Verde). */
+/** Average / spread / fastest of everyone who has finished by `tNow` (optionally leaving out boats that went via Cape Verde). */
 export function referenceAt(tracks: TrackLite[], profiles: Map<string, Profile>, tNow: number, excludeCV: boolean): Reference | null {
   const fin: { id: string; name: string; p: Profile }[] = []; const excludedCV: string[] = [];
   for (const t of tracks) {

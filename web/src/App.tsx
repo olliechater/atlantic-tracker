@@ -88,7 +88,7 @@ export default function App() {
   const [isobars, setIsobars] = useState(true);
   const [dirArrows, setDirArrows] = useState(false);
   const [showRoute, setShowRoute] = useState(false);
-  const [showFleet, setShowFleet] = useState(false);
+  const [showFleetSel, setShowFleet] = useState(false);
   const [follow, setFollow] = useState(true);
   const layer = layerById(layerId);
 
@@ -215,8 +215,10 @@ export default function App() {
   }).filter((x): x is NonNullable<typeof x> => !!x), [tracks, tEff, tAge, hb, sel]);
   // Which boats are drawn on the map: the toggle switches in the boat selector (Hummingbird on by default), or everyone with "Show all boats".
   const [shown, setShown] = useState<string[] | null>(null);
+  const master0 = sel ?? hb?.id ?? null;
   const shownSet = useMemo(() => new Set(shown ?? (hb ? [hb.id] : [])), [shown, hb]);
-  const isShown = (id: string) => showFleet || shownSet.has(id);
+  const showFleet = showFleetSel || drawer === 'data'; // the Data panel shows every boat
+  const isShown = (id: string) => (showFleet || shownSet.has(id)) && !cvHide.has(id);
   const toggleShown = (id: string) => {
     const base = showFleet ? new Set(fleetAt.map((b) => b.id)) : new Set(shownSet);
     if (base.has(id)) base.delete(id); else base.add(id);
@@ -227,13 +229,14 @@ export default function App() {
   useEffect(() => { if (drawer === 'data') setAnaEver(true); }, [drawer]);
   const [anaShape, setAnaShape] = useState(true), [anaAvg, setAnaAvg] = useState(true), [anaFast, setAnaFast] = useState(true), [exclCV, setExclCV] = useState(true);
   const profiles = useMemo(() => (anaEver ? new Map(tracks.map((t) => [t.id, profileOf(t.pts)] as [string, Profile])) : null), [tracks, anaEver]);
+  const cvHide = useMemo(() => (exclCV && drawer === 'data' && profiles ? new Set(tracks.filter((t) => profiles.get(t.id)?.viaCV && t.id !== master0).map((t) => t.id)) : new Set<string>()), [exclCV, drawer, profiles, tracks, master0]);
   const anaRef = useMemo(() => (drawer === 'data' && profiles ? referenceAt(tracks, profiles, tEff, exclCV) : null), [drawer, profiles, tracks, tEff, exclCV]);
   const anaOverlay = useMemo(() => {
     if (!anaRef) return null;
     return { bands: anaShape ? shapeBands(anaRef) : [], avg: anaAvg ? pathLonLat(anaRef.avgC) : [], fast: anaFast ? pathLonLat(anaRef.fastest.c) : [] };
   }, [anaRef, anaShape, anaAvg, anaFast]);
-  const master = sel ?? hb?.id ?? null; // the boat you are looking at: Hummingbird at launch, or the one you click
-  const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => showFleet || shownSet.has(b.id)).map(({ i, ...b }) => ({ ...b, hb: b.id === master })), [fleetAt, showFleet, shownSet, master]); // the master boat gets the emphasised marker
+  const master = master0; // the boat you are looking at: Hummingbird at launch, or the one you click
+  const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => isShown(b.id)).map(({ i, ...b }) => ({ ...b, hb: b.id === master })), [fleetAt, showFleet, shownSet, master]); // the master boat gets the emphasised marker
 
   // The master boat (Hummingbird at launch, or whichever boat you click) gets the thick line; every boat is treated the same.
   const hbTrack = useMemo<[number, number][]>(() => {
@@ -596,7 +599,7 @@ export default function App() {
         <div className="sb-head"><button className="x sb-x" aria-label="Close Boat Selector" onClick={() => { setSbOpen(false); setDrawer(null); }}>✕</button><h1>Boat Selector</h1><div className="sub">ARC 2026 · Las Palmas → Rodney Bay</div></div>
         <input className="search" placeholder={`Search ${fleetAt.length} boats…`} value={search} onChange={(e) => setSearch(e.target.value)} />
         <div className="opts">
-          <label><input type="checkbox" checked={showFleet} onChange={(e) => setShowFleet(e.target.checked)} /> Show all boats</label>
+          <label><input type="checkbox" checked={showFleetSel} onChange={(e) => setShowFleet(e.target.checked)} /> Show all boats</label>
                   </div>
         <div className="boats-head"><span className="c-tog" /><span className="c-star" /><span className="nm">Boat</span><span className="c-rep">Reports</span><span className="c-dist">Distance traveled</span><span className="c-last">Last report</span></div>
         <ul className="boats" onMouseLeave={() => setHoverId(null)}>
@@ -668,7 +671,7 @@ export default function App() {
           onPick={(id) => setSel(id)} onPlay={() => play(1)} playing={playing} onClose={() => setDrawer(null)}
           route={<AnalysisPanel hideHead tracks={tracks} profiles={profiles} reference={anaRef} masterId={master} tEff={tEff}
           opts={{ shape: anaShape, avg: anaAvg, fast: anaFast, cv: exclCV }} setOpts={{ shape: setAnaShape, avg: setAnaAvg, fast: setAnaFast, cv: setExclCV }}
-          onShowFinishers={() => { if (anaRef) { setShowFleet(false); setShown(anaRef.finishers); } }} onShowAll={() => setShowFleet(true)} onClose={() => setDrawer(null)} />} />
+          onClose={() => setDrawer(null)} />} />
       </section>
 
       <footer className="timeline">
@@ -843,10 +846,10 @@ function DevBlock({ title, d }: { title: string; d: Deviation | null }) {
     </>
   );
 }
-function AnalysisPanel({ hideHead, tracks, profiles, reference, masterId, tEff, opts, setOpts, onShowFinishers, onShowAll, onClose }: {
+function AnalysisPanel({ hideHead, tracks, profiles, reference, masterId, tEff, opts, setOpts, onClose }: {
   hideHead?: boolean; tracks: Track[]; profiles: Map<string, Profile> | null; reference: Reference | null; masterId: string | null; tEff: number;
   opts: { shape: boolean; avg: boolean; fast: boolean; cv: boolean }; setOpts: { shape(v: boolean): void; avg(v: boolean): void; fast(v: boolean): void; cv(v: boolean): void };
-  onShowFinishers(): void; onShowAll(): void; onClose(): void;
+  onClose(): void;
 }) {
   const boat = tracks.find((t) => t.id === masterId), prof = masterId && profiles ? profiles.get(masterId) : undefined;
   const dAvg = reference && prof ? deviation(prof, tEff, reference.avgC, reference.avgT) : null;
@@ -868,16 +871,15 @@ function AnalysisPanel({ hideHead, tracks, profiles, reference, masterId, tEff, 
         <label><input type="checkbox" checked={opts.shape} onChange={(e) => setOpts.shape(e.target.checked)} /> Spread of the fleet</label>
         <label><input type="checkbox" checked={opts.avg} onChange={(e) => setOpts.avg(e.target.checked)} /> Average path</label>
         <label><input type="checkbox" checked={opts.fast} onChange={(e) => setOpts.fast(e.target.checked)} /> Fastest path</label>
-        <label><input type="checkbox" checked={opts.cv} onChange={(e) => setOpts.cv(e.target.checked)} /> Leave out boats via Cabo Verde <span style={{ opacity: 0.6 }}>({cvAll} boat{cvAll === 1 ? '' : 's'}, {cvFin} finished)</span></label>
+        <label><input type="checkbox" checked={opts.cv} onChange={(e) => setOpts.cv(e.target.checked)} /> Leave out boats via Cape Verde <span style={{ opacity: 0.6 }}>({cvAll} boat{cvAll === 1 ? '' : 's'}, {cvFin} finished)</span></label>
       </div>
       {!profiles ? <div className="note">Working…</div> : !reference ? <div className="note">No boat has finished by this time. Move the timeline forward to see the reference build up.</div> : (
         <>
           <table className="kv"><tbody>
-            <tr><td>Reference</td><td>{reference.finishers.length} finisher{reference.finishers.length === 1 ? '' : 's'}{reference.excludedCV.length ? ` (${reference.excludedCV.length} via Cabo Verde left out)` : ''}</td></tr>
+            <tr><td>Reference</td><td>{reference.finishers.length} finisher{reference.finishers.length === 1 ? '' : 's'}{reference.excludedCV.length ? ` (${reference.excludedCV.length} via Cape Verde left out)` : ''}</td></tr>
             <tr><td>Fastest</td><td>{reference.fastest.name} · {fmtDur(reference.fastest.durationS)}</td></tr>
             <tr><td>Average time</td><td>{fmtDur(avgDur)}</td></tr>
           </tbody></table>
-          <div className="anabtns"><button onClick={onShowFinishers}>Show finishers’ trails</button><button onClick={onShowAll}>Show all boats</button></div>
           {boat && (
             <>
               <div className="wx-h" style={{ marginTop: 10 }}>{boat.name}</div>
