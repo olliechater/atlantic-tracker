@@ -85,7 +85,7 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
   useEffect(() => {
     const map = new maplibregl.Map({
       container: box.current!, attributionControl: { compact: true },
-      style: { version: 8, glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf', sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#0a2236' } }] },
+      style: { version: 8, glyphs: new URL('.', document.baseURI).href + 'fonts/{fontstack}/{range}.pbf', sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#0a2236' } }] },
       center: [-35, 24], zoom: 3.1, minZoom: 1.6, maxZoom: 11, dragRotate: false, maxPitch: 0, pitch: 0, pitchWithRotate: false,
     });
     map.touchZoomRotate.disableRotation();
@@ -107,14 +107,14 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addLayer({ id: 'grat', type: 'line', source: 'grat', paint: { 'line-color': '#ffffff', 'line-opacity': 0.07, 'line-width': 0.6 } });
       map.addSource('islands', { type: 'geojson', data: fc(ISLANDS.map(([name, la, lo, size]) => pt(lo, la, { name, size }))) as any });
       for (const [sz, mz] of [[1, 3.2], [2, 4.6], [3, 6]] as const) {
-        map.addLayer({ id: `island-names-${sz}`, type: 'symbol', source: 'islands', minzoom: mz, filter: ['==', ['get', 'size'], sz], layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 3, 10, 8, 13], 'text-anchor': 'top', 'text-offset': [0, 0.5], 'text-padding': 3 }, paint: { 'text-color': '#dfeadf', 'text-halo-color': '#0a2236', 'text-halo-width': 1.5 } });
+        map.addLayer({ id: `island-names-${sz}`, type: 'symbol', source: 'islands', minzoom: mz, filter: ['==', ['get', 'size'], sz], layout: { 'text-field': ['get', 'name'], 'text-font': ['Aeonik-Medium'], 'text-size': ['interpolate', ['linear'], ['zoom'], 3, 10, 8, 13], 'text-anchor': 'top', 'text-offset': [0, 0.5], 'text-padding': 3 }, paint: { 'text-color': '#dfeadf', 'text-halo-color': '#0a2236', 'text-halo-width': 1.5 } });
       }
       (window as any).__map = map;
       map.addSource('isobars', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'isobars', type: 'line', source: 'isobars', paint: { 'line-color': '#ffffff', 'line-opacity': 0.75, 'line-width': ['case', ['==', ['get', 'major'], 1], 1.4, 0.7] } });
-      map.addLayer({ id: 'isobar-labels', type: 'symbol', source: 'isobars', filter: ['==', ['get', 'major'], 1], layout: { 'symbol-placement': 'line', 'text-field': ['to-string', ['get', 'hpa']], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'symbol-spacing': 280 }, paint: { 'text-color': '#fff', 'text-halo-color': '#0a2236', 'text-halo-width': 1.5 } });
+      map.addLayer({ id: 'isobar-labels', type: 'symbol', source: 'isobars', filter: ['==', ['get', 'major'], 1], layout: { 'symbol-placement': 'line', 'text-field': ['to-string', ['get', 'hpa']], 'text-font': ['Aeonik-Medium'], 'text-size': 11, 'symbol-spacing': 280 }, paint: { 'text-color': '#fff', 'text-halo-color': '#0a2236', 'text-halo-width': 1.5 } });
       map.addSource('numbers', { type: 'geojson', data: EMPTY as any });
-      map.addLayer({ id: 'numbers', type: 'symbol', source: 'numbers', layout: { 'text-field': ['get', 't'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-allow-overlap': false, 'text-padding': 6 }, paint: { 'text-color': '#ffffff', 'text-halo-color': 'rgba(6,20,31,.85)', 'text-halo-width': 1.6 } });
+      map.addLayer({ id: 'numbers', type: 'symbol', source: 'numbers', layout: { 'text-field': ['get', 't'], 'text-font': ['Aeonik-Medium'], 'text-size': 12, 'text-allow-overlap': false, 'text-padding': 6 }, paint: { 'text-color': '#ffffff', 'text-halo-color': 'rgba(6,20,31,.85)', 'text-halo-width': 1.6 } });
       map.addSource('dirarrows', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'dirarrows', type: 'symbol', source: 'dirarrows', layout: { 'icon-image': 'arrow', 'icon-size': 0.34, 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true }, paint: { 'icon-color': '#ffffff', 'icon-opacity': 0.8 } });
       map.addSource('tracks', { type: 'geojson', data: EMPTY as any });
@@ -131,10 +131,10 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.moveLayer('route-arrows', 'route-pts'); // arrows above dots
       map.addSource('fleet', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'fleet', type: 'circle', source: 'fleet', filter: ['==', ['get', 'hb'], 0], paint: { 'circle-radius': ['case', ['==', ['get', 'sel'], 1], 7, 4.2], 'circle-color': ['case', ['==', ['get', 'stale'], 1], '#5d7080', '#7fd1ff'], 'circle-stroke-color': ['case', ['==', ['get', 'sel'], 1], '#fff', '#06141f'], 'circle-stroke-width': ['case', ['==', ['get', 'sel'], 1], 2, 1] } });
-      map.addLayer({ id: 'fleet-labels', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 0], minzoom: 4.6, layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 0.9], 'text-anchor': 'top', 'text-optional': true }, paint: { 'text-color': '#cfe8ff', 'text-halo-color': '#06141f', 'text-halo-width': 1.4 } });
+      map.addLayer({ id: 'fleet-labels', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 0], minzoom: 4.6, layout: { 'text-field': ['get', 'name'], 'text-font': ['Aeonik-Medium'], 'text-size': 11, 'text-offset': [0, 0.9], 'text-anchor': 'top', 'text-optional': true }, paint: { 'text-color': '#cfe8ff', 'text-halo-color': '#06141f', 'text-halo-width': 1.4 } });
       map.addLayer({ id: 'hb-halo', type: 'circle', source: 'fleet', filter: ['==', ['get', 'hb'], 1], paint: { 'circle-radius': 17, 'circle-color': '#ff3b30', 'circle-opacity': 0.25, 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 1.5 } });
       map.addLayer({ id: 'hb', type: 'circle', source: 'fleet', filter: ['==', ['get', 'hb'], 1], paint: { 'circle-radius': 8, 'circle-color': '#ff3b30', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
-      map.addLayer({ id: 'hb-label', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 1], layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 14, 'text-offset': [0, 1.6], 'text-anchor': 'top', 'text-allow-overlap': true }, paint: { 'text-color': '#fff', 'text-halo-color': '#06141f', 'text-halo-width': 2 } });
+      map.addLayer({ id: 'hb-label', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 1], layout: { 'text-field': ['get', 'name'], 'text-font': ['Aeonik-Medium'], 'text-size': 14, 'text-offset': [0, 1.6], 'text-anchor': 'top', 'text-allow-overlap': true }, paint: { 'text-color': '#fff', 'text-halo-color': '#06141f', 'text-halo-width': 2 } });
 
       const pickBoat = (e: any) => { const f = e.features?.[0]; if (f) cb.current.onPickBoat(String(f.properties.id)); };
       for (const l of ['fleet', 'hb', 'hb-halo']) map.on('click', l, pickBoat);
