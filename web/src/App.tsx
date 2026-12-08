@@ -579,7 +579,7 @@ export default function App() {
         <div className="opts">
           <label><input type="checkbox" checked={showFleet} onChange={(e) => setShowFleet(e.target.checked)} /> Show all boats</label>
                   </div>
-        <div className="boats-head"><span className="c-tog" /><span className="c-star" /><span className="nm">Boat</span><span className="c-rep">Reports</span><span className="c-dist">Distance</span><span className="c-last">Last report</span></div>
+        <div className="boats-head"><span className="c-tog" /><span className="c-star" /><span className="nm">Boat</span><span className="c-rep">Reports</span><span className="c-dist">Distance traveled</span><span className="c-last">Last report</span></div>
         <ul className="boats" onMouseLeave={() => setHoverId(null)}>
           {list.map((b) => (
             <li key={b.id} className={`${b.sel ? 'sel' : ''} ${b.hb ? 'hbrow' : ''}`} onClick={() => jumpTo(b.id)} onMouseEnter={() => { if (window.innerWidth >= 900) setHoverId(b.id); }}>
@@ -834,8 +834,8 @@ function DataPanel({ tracks, status, meta, nowS, wxSrc, onClose, active }: { tra
       </tbody></table>
       <div className="wx-h">Other sources</div>
       <div className="src">Satellite: NASA GIBS (live GOES tiles; IMERG rain pictures stored hourly). Hazards: NGA warnings and NHC storms. Ocean currents and rain probability: Open-Meteo. Everything weather-related is model or satellite data, not measured on the boats.</div>
-      <div className="wx-h" style={{ marginTop: 10 }}>Boats · distance sailed (from reports)</div>
-      <table className="kv dtab"><thead><tr><td>Boat</td><td>Reports</td><td>Distance</td><td>Last report</td></tr></thead><tbody>
+      <div className="wx-h" style={{ marginTop: 10 }}>Boats · distance traveled (from reports)</div>
+      <table className="kv dtab"><thead><tr><td>Boat</td><td>Reports</td><td>Distance traveled</td><td>Last report</td></tr></thead><tbody>
         {rows.map((r) => <tr key={r.id}><td>{r.name}</td><td>{r.n}</td><td>{nmFmt(r.nm)} nm</td><td>{fmtAgo(nowS - r.last)}</td></tr>)}
       </tbody></table>
       <div className="note">Distance is the sum of straight lines between consecutive reports, so it is a lower bound on the real distance sailed.</div>
