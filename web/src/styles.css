@@ -288,7 +288,7 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
 .kv.tight { font-size: 12px; width: 100%; } .kv.tight th { text-align: left; color: var(--mut); font-weight: 600; padding: 3px 4px; } .kv.tight td { padding: 3px 4px; }
 .lnk { cursor: pointer; } .lnk:hover { text-decoration: underline; } .wxsel { margin: 6px 0; padding: 6px 8px; border-radius: 8px; background: #16222f; color: #fff; border: 1px solid var(--line); }
 /* Data panel: slides in from the right, like the Boat Selector from the left */
-.datap, .datap:not(.open) { display: block; position: absolute; z-index: 14; left: auto; right: 0; top: 0; bottom: calc(var(--tl) + var(--nav)); width: 440px; max-height: none; overflow-y: auto; border-radius: 0; border-width: 0 0 0 1px; padding: 14px 14px 24px; transform: translateX(102%); transition: transform .22s; visibility: hidden; }
+.datap, .datap:not(.open) { display: block; position: absolute; z-index: 14; left: auto; right: 0; top: 0; bottom: calc(var(--tl) + var(--nav)); width: 440px; max-height: none; overflow-y: auto; border-radius: 0; border-width: 0 0 0 1px; padding: 14px 14px 24px; width: var(--datap-w, 440px); transform: translateX(102%); transition: transform .22s; visibility: hidden; }
 .datap.open { transform: none; visibility: visible; }
 @media (max-width: 899px) { .datap, .datap:not(.open) { left: auto; right: 0; top: 0; bottom: calc(var(--tl) + var(--nav)); width: min(92vw, 420px); max-height: none; z-index: 14; padding-top: calc(14px + env(safe-area-inset-top)); } }
 
@@ -299,5 +299,14 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
 
 /* With the Data panel open (desktop) the map controls and replay buttons sit over the visible map, left of the panel */
 .rightcol, .playcol { transition: right .22s; }
-@media (min-width: 900px) { .data-open .rightcol, .data-open .playcol { right: 452px; } }
+@media (min-width: 900px) { .data-open .rightcol, .data-open .playcol { right: calc(var(--datap-w, 440px) + 12px); } }
 .info .kv td:first-child { width: 124px; white-space: nowrap; }
+
+/* drag the Data panel's left edge to resize it (desktop) */
+.datap-grip { display: none; }
+@media (min-width: 900px) {
+  .data-open .datap-grip { display: block; position: absolute; z-index: 16; top: 0; bottom: calc(var(--tl) + var(--nav)); right: calc(var(--datap-w, 440px) - 4px); width: 9px; cursor: ew-resize; touch-action: none; }
+  .data-open .datap-grip:hover, .resizing .datap-grip { background: rgba(255,179,0,.35); }
+  .resizing { user-select: none; cursor: ew-resize; }
+  .resizing .rightcol, .resizing .playcol { transition: none; }
+}

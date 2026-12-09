@@ -74,6 +74,8 @@ export default function App() {
   const [sel, setSel] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [drawer, setDrawer] = useState<null | 'fleet' | 'wx' | 'info'>(null);
+  const [dataW, setDataW] = useState(() => { try { return Math.min(Math.max(Number(localStorage.getItem('dataw')) || 440, 320), 900); } catch { return 440; } }); // Data panel width, dragged from its left edge
+  const [resizing, setResizing] = useState(false);
   const [dataOpen, setDataOpen] = useState(false); // the Data panel is independent of the other panels, so layers can be switched on while it is open
   const [wxOpen, setWxOpen] = useState(false); // weather report box open; it follows the boat under the pointer, else the selected boat
   const [hoverId, setHoverId] = useState<string | null>(null); // desktop: boat under the pointer in the boat selector
@@ -577,7 +579,7 @@ export default function App() {
   const label = isNow ? 'NOW' : tEff > nowS ? 'FORECAST' : 'REPLAY';
 
   return (
-    <div className={`app d-${drawer ?? 'none'} ${dataOpen ? 'data-open' : ''} ${sbOpen ? '' : 'sb-closed'}`}>
+    <div className={`app d-${drawer ?? 'none'} ${dataOpen ? 'data-open' : ''} ${resizing ? 'resizing' : ''} ${sbOpen ? '' : 'sb-closed'}`} style={{ '--datap-w': `${dataW}px` } as React.CSSProperties}>
       {splash && <div className="splash"><div className="sp-t">Atlantic Race Tracker</div><div className="sp-s">Loading satellite clouds…</div>
         <div className="sp-bar"><i style={{ width: `${Math.round((100 * pre.done) / pre.total)}%` }} /></div>
         <div className="sp-n">{pre.done} / {pre.total} pictures</div><button className="sp-skip" onClick={() => setSkipSplash(true)}>Skip</button></div>}
@@ -689,6 +691,11 @@ export default function App() {
         <WxPanel cur={wxCur} loading={!!wxRepId && wxRepId !== hb?.id && !routeWx} tEff={tEff} />
       </section>
 
+      <div className="datap-grip" title="Drag to resize" onPointerDown={(e) => {
+        e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setResizing(true);
+      }} onPointerMove={(e) => { if (!resizing) return; setDataW(Math.round(Math.min(Math.max(window.innerWidth - e.clientX, 320), Math.min(900, window.innerWidth * 0.7)))); }}
+        onPointerUp={(e) => { e.currentTarget.releasePointerCapture(e.pointerId); setResizing(false); try { localStorage.setItem('dataw', String(dataW)); } catch { /* ignore */ } }}
+        onPointerCancel={() => setResizing(false)} />
       <section className={`datap ${dataOpen ? 'open' : ''}`}>
         <DataTabs tracks={dataTracks} profiles={profiles} tEff={tEff} nowS={nowS} masterId={master} rws={rwsAll}
           onPick={(id) => setSel(id)} onClose={() => setDataOpen(false)}
