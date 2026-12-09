@@ -221,7 +221,7 @@ export default function App() {
   const [shown, setShown] = useState<string[] | null>(null);
   const master0 = sel ?? hb?.id ?? null;
   const shownSet = useMemo(() => new Set(shown ?? (hb ? [hb.id] : [])), [shown, hb]);
-  const showFleet = showFleetSel || dataOpen; // the Data panel shows every boat
+  const showFleet = showFleetSel; // the Data panel works on the boats ticked in the Boat Selector
   const isShown = (id: string) => (showFleet || shownSet.has(id)) && !cvHide.has(id);
   const toggleShown = (id: string) => {
     const base = showFleet ? new Set(fleetAt.map((b) => b.id)) : new Set(shownSet);
@@ -235,7 +235,7 @@ export default function App() {
   // Boats filtered out by the Boat Selector checkboxes. They leave the map, the list and every Data chart (the selected boat itself always stays on the map).
   const filteredOut = useMemo(() => new Set(tracks.filter((t) => { const p = profiles.get(t.id); return (exclCV && p?.viaCV) || (hideNA && !attempted(p)); }).map((t) => t.id)), [tracks, profiles, exclCV, hideNA]);
   const cvHide = useMemo(() => { const s = new Set(filteredOut); if (master0) s.delete(master0); return s; }, [filteredOut, master0]);
-  const dataTracks = useMemo(() => tracks.filter((t) => !filteredOut.has(t.id)), [tracks, filteredOut]);
+  const dataTracks = useMemo(() => tracks.filter((t) => !filteredOut.has(t.id) && (showFleetSel || shownSet.has(t.id))), [tracks, filteredOut, showFleetSel, shownSet]);
   // Route analysis: the boats that have finished; before anyone has, every boat on the water plus the three furthest along.
   const anaRef = useMemo(() => (dataOpen ? referenceAt(dataTracks, profiles, tEff, false) ?? partialReferenceAt(dataTracks, profiles, tEff) : null), [dataOpen, profiles, dataTracks, tEff]);
   const anaOverlay = useMemo(() => {
@@ -550,6 +550,7 @@ export default function App() {
   const preData = useRef<{ sat: SatId; scalar: boolean; nums: boolean; wind: boolean; cur: boolean; iso: boolean; route: boolean } | null>(null);
   useEffect(() => {
     if (dataOpen && !preData.current) {
+      if (shown === null && !showFleetSel) { setShowFleet(true); setHideNA(true); } // still on the default of just Hummingbird: look at the whole fleet (minus boats that never set off)
       preData.current = { sat: satId, scalar: showScalar, nums: showNums, wind: windParts, cur: curParts, iso: isobars, route: showRoute };
       setSatId('off'); setShowScalar(false); setShowNums(false); setWindParts(false); setCurParts(false); setIsobars(false); setShowRoute(false);
     } else if (!dataOpen && preData.current) {
