@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Track } from './api';
 import type { Profile } from './analysis';
 import { LAYERS } from './colors';
@@ -13,8 +13,8 @@ const f1 = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ?
 
 interface S { id: string; label: string; color: string; y: (number | null)[]; w?: number; dash?: string; op?: number }
 interface Band { lo: (number | null)[]; hi: (number | null)[]; color: string }
-function Chart({ xs, series, xFmt, yFmt = (v: number) => String(Math.round(v)), now, yRev, h = 150, yMin, band }: { xs: number[]; series: S[]; xFmt: (x: number) => string; yFmt?: (v: number) => string; now?: number; yRev?: boolean; h?: number; yMin?: number; band?: Band }) {
-  const W = 360, L = 34, Rr = 8, T = 8, B = 18;
+function Chart({ xs, series, xFmt, yFmt = (v: number) => String(Math.round(v)), now, yRev, h = 150, yMin, band, w = 360 }: { xs: number[]; series: S[]; xFmt: (x: number) => string; yFmt?: (v: number) => string; now?: number; yRev?: boolean; h?: number; yMin?: number; band?: Band; w?: number }) {
+  const W = w, L = 34, Rr = 8, T = 8, B = 18;
   const vals = [...series.flatMap((s) => s.y), ...(band ? [...band.lo, ...band.hi] : [])].filter((v): v is number => v != null && Number.isFinite(v));
   if (!xs.length || !vals.length) return <div className="note">Nothing to plot yet.</div>;
   let lo = yMin ?? Math.min(...vals), hi = Math.max(...vals); if (hi - lo < 1e-6) hi = lo + 1;
@@ -28,7 +28,7 @@ function Chart({ xs, series, xFmt, yFmt = (v: number) => String(Math.round(v)), 
   };
   const yt = [0, 1, 2, 3].map((k) => lo + ((hi - lo) * k) / 3), xt = [0, 1, 2, 3].map((k) => x0 + ((x1 - x0) * k) / 3);
   return (
-    <svg className="anachart" viewBox={`0 0 ${W} ${h}`}>
+    <svg className="anachart" viewBox={`0 0 ${W} ${h}`} style={w !== 360 ? { height: h, width: '100%' } : undefined}>
       {yt.map((v, i) => <g key={i}><line x1={L} x2={W - Rr} y1={Y(v)} y2={Y(v)} stroke="rgba(255,255,255,.08)" /><text x={L - 3} y={Y(v) + 3} textAnchor="end" className="ct">{yFmt(v)}</text></g>)}
       {xt.map((x, i) => <text key={i} x={X(x)} y={h - 4} textAnchor={i === 0 ? 'start' : i === 3 ? 'end' : 'middle'} className="ct">{xFmt(x)}</text>)}
       {band && <path d={bandPath()} fill={band.color} stroke="rgba(79,195,247,.55)" strokeWidth=".6" />}
@@ -36,6 +36,22 @@ function Chart({ xs, series, xFmt, yFmt = (v: number) => String(Math.round(v)), 
       {now != null && now >= x0 && now <= x1 && <line x1={X(now)} x2={X(now)} y1={T} y2={h - B} stroke="#fff" strokeOpacity=".7" strokeWidth=".8" strokeDasharray="3 3" />}
     </svg>
   );
+}
+/** A chart that is as tall as the visible Data panel from where it starts down to the timeline; the content below it is reached by scrolling. */
+function FillChart({ render }: { render: (w: number, h: number) => ReactNode }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 360, h: 300 });
+  useLayoutEffect(() => {
+    const el = wrap.current, panel = el?.closest('.datap') as HTMLElement | null; if (!el || !panel) return;
+    const measure = () => {
+      const top = el.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop;
+      const w = Math.max(240, Math.round(el.clientWidth)), h = Math.max(220, Math.round(panel.clientHeight - top - 14));
+      setSize((o) => (o.w === w && o.h === h ? o : { w, h }));
+    };
+    measure(); const ro = new ResizeObserver(measure); ro.observe(panel); ro.observe(el); if (el.parentElement) ro.observe(el.parentElement);
+    return () => ro.disconnect();
+  }, []);
+  return <div ref={wrap} style={{ minHeight: 220 }}>{render(size.w, size.h)}</div>;
 }
 const Key = ({ items }: { items: { label: string; color: string; dash?: boolean; box?: boolean }[] }) => <div className="chartkey" style={{ flexWrap: 'wrap' }}>{items.map((i) => <span key={i.label} style={{ color: i.color }}>{i.box ? '▇' : i.dash ? '┅' : '━'} {i.label}</span>)}</div>;
 function Tbl({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
@@ -144,9 +160,8 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
         ...(selId && selId !== fin ? [{ id: 'sel', label: `Selected boat · ${selName}`, color: SEL, w: 2.6, y: ys(selId) }] : [])];
       return <>
         <div className="note">Ranked by distance still to go to Rodney Bay at each boat’s latest report; finishers rank by finish time. Move the timeline to watch it change.</div>
-        <div className="wx-h">Rank over time</div>
-        <Chart xs={xs} series={series} xFmt={fmtDay} yRev yMin={1} now={tq} h={170} />
         <Key items={[...(fin ? [{ label: `Fastest finisher · ${names.get(fin)}`, color: BEST }] : []), ...(selId ? [{ label: `Selected boat · ${selName}`, color: SEL }] : []), { label: `All ${el.length} boats`, color: MID }]} />{noSel}
+        <FillChart render={(w, h) => <Chart xs={xs} series={series} xFmt={fmtDay} yRev yMin={1} now={tq} h={h} w={w} />} />
         <div className="wx-h">Standings</div>
         <Tbl head={['#', 'Boat', 'To go', 'Gap', '24 h']} rows={rows.slice(0, 40).map((r) => { const p = prev.get(r.id), d = p == null ? null : p - r.rank;
           return [r.rank, <a className="lnk" onClick={() => onPick(r.id)} style={r.id === selId ? { color: SEL, fontWeight: 700 } : r.id === fin ? { color: BEST } : undefined}>{r.name}{tq - r.lastT > 36 * 3600 ? ' ·' : ''}</a>, r.finished ? 'finished' : `${f0(r.dtg)} nm`, r.finished ? fmtDay(r.finishT!) : r.rank === 1 ? '–' : `+${f0(r.dtg - lead)}`, d == null ? 'new' : d > 0 ? `▲${d}` : d < 0 ? `▼${-d}` : '–']; })} />
