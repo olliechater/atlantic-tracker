@@ -5,6 +5,7 @@
  * and a fresh weather grid, and re-exported as plain JSON files under <siteDir>/data/.
  */
 import { mkdirSync, writeFileSync, readFileSync, appendFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { openDb, insertFixes } from './db.ts';
 import { pollOnce } from './poll.ts';
@@ -163,6 +164,10 @@ async function exportSite(db: ReturnType<typeof openDb>) {
     const prev = await restoreSat(siteUrl, dataDir);
     const idx = await updateSat({ dataDir, prev, fromSec, endSec, skipFetch: !!process.env.CI_SKIP_FETCH || archived });
     writeSatIndex(dataDir, idx);
+    // Keep the published site under GitHub Pages' 1 GB limit: shrink big satellite JPEGs (pictures already small enough are left alone).
+    const py = (args: string[]) => spawnSync('python3', args, { stdio: 'inherit' });
+    if (spawnSync('python3', ['-c', 'import PIL'], { stdio: 'ignore' }).status !== 0) spawnSync('pip', ['install', '--break-system-packages', 'pillow'], { stdio: 'inherit' });
+    if (py(['tools/compress_sat.py', path.join(dataDir, 'sat')]).status !== 0) console.error('satellite compression failed (site still publishes)');
   } catch (e: any) { console.error('satellite step failed (site still publishes):', e?.message ?? e); }
   if (archived) console.log('Race archived: no new data fetched.');
   await exportSite(db3);
