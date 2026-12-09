@@ -67,7 +67,7 @@ test('before anyone finishes: a bounding area of every boat and the average of t
   assert.ok(r.maxC[j]! > r.minC[j]! && r.maxC[j]! >= r.avgC[j]! && r.minC[j]! <= r.avgC[j]!);
   assert.equal(r.maxC[GRID - 1], null); // nobody is there yet
   const skip = partialReferenceAt(ts, p, mid, new Set(['b', 'c']))!; assert.equal(skip.partial!.boats, 2);
-  assert.ok(shapeBands(r).length === 1 && shapeBands(r)[0].box);
+  assert.equal(shapeBands(r).length, 8); const outer = shapeBands(r)[0].ring; assert.ok(outer.length > 4); // outermost band = the full bounding area
   assert.ok(shapeBands(referenceAt(ts, p, t0 + 400 * 3600, false)!).length === 8);
 });
 

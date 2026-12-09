@@ -137,10 +137,11 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addSource('tracks', { type: 'geojson', data: EMPTY as any });
       map.addLayer({ id: 'tracks', type: 'line', source: 'tracks', paint: { 'line-color': '#7fd1ff', 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.125, 8, 1.875] }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
       for (const id of ['ana-shape', 'ana-avg', 'ana-fast']) map.addSource(id, { type: 'geojson', data: EMPTY as any });
-      map.addLayer({ id: 'ana-shape', type: 'fill', source: 'ana-shape', paint: { 'fill-color': '#9a86ff', 'fill-opacity': ['case', ['==', ['get', 'box'], 1], 0.14, 0.07] } });
-      map.addLayer({ id: 'ana-shape-edge', type: 'line', source: 'ana-shape', filter: ['==', ['get', 'f'], 1], paint: { 'line-color': '#b9acff', 'line-opacity': 0.7, 'line-width': 1.2 } });
-      map.addLayer({ id: 'ana-fast', type: 'line', source: 'ana-fast', paint: { 'line-color': '#4ade80', 'line-width': 2.5, 'line-opacity': 0.95 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+      // Data overlay: purple (strong, near the average) fading out to blue (medium) at the edge of the fleet; nested bands add up towards the middle
+      map.addLayer({ id: 'ana-shape', type: 'fill', source: 'ana-shape', paint: { 'fill-color': ['interpolate', ['linear'], ['get', 'f'], 0.125, '#8b3dff', 1, '#3b82f6'], 'fill-opacity': ['case', ['==', ['get', 'f'], 1], 0.45, 0.11] } });
+      map.addLayer({ id: 'ana-shape-edge', type: 'line', source: 'ana-shape', filter: ['==', ['get', 'f'], 1], paint: { 'line-color': '#60a5fa', 'line-opacity': 0.8, 'line-width': 1.2 } });
       map.addLayer({ id: 'ana-avg', type: 'line', source: 'ana-avg', paint: { 'line-color': '#ffffff', 'line-width': 2.5, 'line-dasharray': [2, 1.5] }, layout: { 'line-join': 'round' } });
+      map.addLayer({ id: 'ana-fast', type: 'line', source: 'ana-fast', paint: { 'line-color': '#4ade80', 'line-width': 2.5, 'line-opacity': 0.95 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
       map.addSource('seltrack', { type: 'geojson', data: EMPTY as any, lineMetrics: true });
       map.addLayer({ id: 'seltrack-case', type: 'line', source: 'seltrack', paint: { 'line-color': '#000', 'line-opacity': 0.55, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 7, 8, 11] }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
       map.addLayer({ id: 'seltrack', type: 'line', source: 'seltrack', paint: { 'line-color': '#4de1ff', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 4.5, 8, 7.5] }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
@@ -156,9 +157,9 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       map.addLayer({ id: 'hb', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 1], layout: { 'icon-image': 'boat-master', 'icon-size': 0.3, 'icon-rotate': ['get', 'hdg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true } });
       map.addLayer({ id: 'hb-label', type: 'symbol', source: 'fleet', filter: ['==', ['get', 'hb'], 1], layout: { 'text-field': ['get', 'name'], 'text-font': ['Aeonik-Medium'], 'text-size': 14, 'text-offset': [0, 1.6], 'text-anchor': 'top', 'text-allow-overlap': true }, paint: { 'text-color': '#fff', 'text-halo-color': '#06141f', 'text-halo-width': 2 } });
 
-      // stacking, bottom to top: all trails, other boats, the Data overlay, the selected boat's trail, the selected boat
+      // stacking, bottom to top: all trails, other boats, purple bounds, average line, fastest line, the selected boat's trail, the selected boat
       map.moveLayer('hbtrack-case', 'hb-halo'); map.moveLayer('hbtrack', 'hb-halo');
-      for (const id of ['ana-shape', 'ana-shape-edge', 'ana-fast', 'ana-avg']) map.moveLayer(id, 'hbtrack-case');
+      for (const id of ['ana-shape', 'ana-shape-edge', 'ana-avg', 'ana-fast']) map.moveLayer(id, 'hbtrack-case');
       const pickBoat = (e: any) => { const f = e.features?.[0]; if (f) cb.current.onPickBoat(String(f.properties.id)); };
       for (const l of ['fleet', 'hb', 'hb-halo']) map.on('click', l, pickBoat);
       map.on('click', (e) => { if (!map.queryRenderedFeatures(e.point, { layers: ['fleet', 'hb', 'hb-halo', 'route-pts'] }).length) cb.current.onMapClick(); });

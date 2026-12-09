@@ -123,18 +123,18 @@ export function partialReferenceAt(tracks: TrackLite[], profiles: Map<string, Pr
 
 const lonlat = (s: number, c: number): [number, number] => { const x = s * COURSE_NM * U[0] + c * N[0], y = s * COURSE_NM * U[1] + c * N[1]; const [la, lo] = fromNm(x, y); return [lo, la]; };
 export const pathLonLat = (c: (number | null)[]): [number, number][] => { const o: [number, number][] = []; c.forEach((v, j) => { if (v != null) o.push(lonlat(j / (GRID - 1), v)); }); return o; };
-/** Nested bands from the average out to the edge of the fleet, drawn translucent so the middle reads strongest. Before anyone finishes it is one plain bounding area instead. */
+/** Nested bands from the average out to the edge of the fleet, drawn translucent so the middle reads strongest. Before anyone finishes the same shading spans every boat so far. */
 export function shapeBands(r: Reference, bands = 8): { f: number; ring: [number, number][]; box?: boolean }[] {
   const out: { f: number; ring: [number, number][]; box?: boolean }[] = [];
-  const one = r.partial ? [1] : Array.from({ length: bands }, (_, k) => (bands - k) / bands);
-  for (const f of one) {
+  for (let k = 0; k < bands; k++) {
+    const f = (bands - k) / bands;
     const up: [number, number][] = [], dn: [number, number][] = [];
     for (let j = 0; j < GRID; j++) {
       const a = r.avgC[j], hi = r.maxC[j], lo = r.minC[j]; if (a == null || hi == null || lo == null) continue;
       const s = j / (GRID - 1); up.push(lonlat(s, a + f * (hi - a))); dn.push(lonlat(s, a - f * (a - lo)));
     }
     if (up.length < 2) continue;
-    out.push({ f, ring: [...up, ...dn.reverse(), up[0]], ...(r.partial ? { box: true } : {}) });
+    out.push({ f, ring: [...up, ...dn.reverse(), up[0]] });
   }
   return out;
 }
