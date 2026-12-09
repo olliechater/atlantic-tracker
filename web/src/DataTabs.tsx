@@ -42,7 +42,7 @@ function Tbl({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
   return <table className="kv tight"><thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead><tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table>;
 }
 
-const TABS = ['Route', 'Speed', 'Daily Nautical Miles', 'Leaderboard', 'Weather'] as const;
+const TABS = ['Route', 'Speed', 'Distance', 'Leaderboard', 'Weather'] as const;
 type Tab = (typeof TABS)[number];
 const WX_STEP = 3 * 3600;
 
@@ -64,7 +64,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
 
   // ---- per-tab data
   const speed = useMemo(() => (tab === 'Speed' && el.length ? speedBins(el, tStart, tEnd) : null), [tab, el, tStart, tEnd]);
-  const days = useMemo(() => { if (tab !== 'Daily Nautical Miles') return null; const per = new Map<string, { t: number; nm: number }[]>(); for (const b of el) { const r = dailyRuns(b.pts, upTo); if (r) per.set(b.id, fullDays(r, b.pts[0][0], upTo)); } return per; }, [tab, el, upTo]);
+  const days = useMemo(() => { if (tab !== 'Distance') return null; const per = new Map<string, { t: number; nm: number }[]>(); for (const b of el) { const r = dailyRuns(b.pts, upTo); if (r) per.set(b.id, fullDays(r, b.pts[0][0], upTo)); } return per; }, [tab, el, upTo]);
   const rank = useMemo(() => (tab === 'Leaderboard' && profiles && el.length ? rankSeries(el, profiles, tStart, tEnd) : null), [tab, el, profiles, tStart, tEnd]);
   // Weather: for every model layer, the lowest and highest value any boat met at each time, the fleet average, and the selected boat. Whole race at once, nothing animated.
   const wx = useMemo(() => {
@@ -111,7 +111,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
       </>;
     }
 
-    if (tab === 'Daily Nautical Miles' && days) {
+    if (tab === 'Distance' && days) {
       const all = [...days].flatMap(([id, d]) => d.map((x) => ({ id, ...x })));
       const keys = [...new Set(all.map((x) => x.t))].sort((a, b) => a - b);
       const by = (t: number) => all.filter((x) => x.t === t).map((x) => x.nm);
