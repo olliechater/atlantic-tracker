@@ -238,10 +238,12 @@ export default function App() {
   const dataTracks = useMemo(() => tracks.filter((t) => !filteredOut.has(t.id) && (showFleetSel || shownSet.has(t.id))), [tracks, filteredOut, showFleetSel, shownSet]);
   // Route analysis: the boats that have finished; before anyone has, every boat on the water plus the three furthest along.
   const anaRef = useMemo(() => (dataOpen ? referenceAt(dataTracks, profiles, tEff, false) ?? partialReferenceAt(dataTracks, profiles, tEff) : null), [dataOpen, profiles, dataTracks, tEff]);
+  // The purple bounds always cover every boat on the water (after the Boat Selector filters), finished or not.
+  const anaBounds = useMemo(() => (dataOpen ? partialReferenceAt(dataTracks, profiles, tEff) : null), [dataOpen, profiles, dataTracks, tEff]);
   const anaOverlay = useMemo(() => {
     if (!anaRef) return null;
-    return { bands: anaShape ? shapeBands(anaRef) : [], avg: anaAvg ? pathLonLat(anaRef.avgC) : [], fast: anaFast ? pathLonLat(anaRef.fastest.c) : [] };
-  }, [anaRef, anaShape, anaAvg, anaFast]);
+    return { bands: anaShape && anaBounds ? shapeBands(anaBounds) : [], avg: anaAvg ? pathLonLat(anaRef.avgC) : [], fast: anaFast ? pathLonLat(anaRef.fastest.c) : [] };
+  }, [anaRef, anaBounds, anaShape, anaAvg, anaFast]);
   const master = master0; // the boat you are looking at: Hummingbird at launch, or the one you click
   const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => isShown(b.id)).map(({ i, ...b }) => ({ ...b, hb: b.id === master })), [fleetAt, showFleet, shownSet, master, cvHide]); // the master boat gets the emphasised marker
 
@@ -700,7 +702,7 @@ export default function App() {
       <section className={`datap ${dataOpen ? 'open' : ''}`}>
         <DataTabs tracks={dataTracks} profiles={profiles} tEff={tEff} nowS={nowS} masterId={master} rws={rwsAll}
           onPick={(id) => setSel(id)} onClose={() => setDataOpen(false)}
-          route={<AnalysisPanel hideHead tracks={tracks} profiles={profiles} reference={anaRef} masterId={master} tEff={tEff}
+          route={<AnalysisPanel hideHead tracks={tracks} profiles={profiles} reference={anaRef} bounds={anaBounds} masterId={master} tEff={tEff}
           opts={{ shape: anaShape, avg: anaAvg, fast: anaFast }} setOpts={{ shape: setAnaShape, avg: setAnaAvg, fast: setAnaFast }}
           onClose={() => setDataOpen(false)} />} />
       </section>
@@ -877,8 +879,8 @@ function DevBlock({ title, d }: { title: string; d: Deviation | null }) {
     </>
   );
 }
-function AnalysisPanel({ hideHead, tracks, profiles, reference, masterId, tEff, opts, setOpts, onClose }: {
-  hideHead?: boolean; tracks: Track[]; profiles: Map<string, Profile> | null; reference: Reference | null; masterId: string | null; tEff: number;
+function AnalysisPanel({ hideHead, tracks, profiles, reference, bounds, masterId, tEff, opts, setOpts, onClose }: {
+  hideHead?: boolean; tracks: Track[]; profiles: Map<string, Profile> | null; reference: Reference | null; bounds: Reference | null; masterId: string | null; tEff: number;
   opts: { shape: boolean; avg: boolean; fast: boolean }; setOpts: { shape(v: boolean): void; avg(v: boolean): void; fast(v: boolean): void };
   onClose(): void;
 }) {
@@ -889,7 +891,8 @@ function AnalysisPanel({ hideHead, tracks, profiles, reference, masterId, tEff, 
   // chart: cross-track (nm, + north) against progress along the course
   const W = 360, H = 150, pad = 8;
   const bc = prof ? prof.c.map((v, j) => (v != null && prof.t[j] != null && prof.t[j]! <= tEff ? v : null)) : [];
-  const all: number[] = reference ? [...reference.minC, ...reference.maxC, ...bc].filter((v): v is number => v != null) : [];
+  const bnd = bounds ?? reference; // purple bounds: every boat so far
+  const all: number[] = reference ? [...(bnd?.minC ?? []), ...(bnd?.maxC ?? []), ...bc].filter((v): v is number => v != null) : [];
   const ext = Math.max(20, ...all.map((v) => Math.abs(v))) * 1.1;
   const X = (j: number) => pad + (1 - j / (GRID - 1)) * (W - 2 * pad), // east (Las Palmas) on the right, west (Rodney Bay) on the left, like the map
      Y = (v: number) => H / 2 - (v / ext) * (H / 2 - pad);
@@ -897,7 +900,7 @@ function AnalysisPanel({ hideHead, tracks, profiles, reference, masterId, tEff, 
   return (
     <>
       {!hideHead && <div className="info-h"><div className="bn">Route analysis</div><button className="x" onClick={onClose} aria-label="Close">✕</button></div>}
-      <div className="note">{reference?.partial ? 'Nobody has finished by this time, so the purple area covers every boat so far and the green line is the average of the three furthest along.' : `Compares every boat with the boats that have finished (within ${FINISH_RADIUS_NM} nm of Rodney Bay) by the time on the timeline. Move the timeline and the average changes as more boats arrive.`}</div>
+      <div className="note">{reference?.partial ? 'Nobody has finished by this time, so the green line is the average of the three furthest along.' : `The average and fastest paths come from the boats that have finished (within ${FINISH_RADIUS_NM} nm of Rodney Bay) by the time on the timeline, so they change as more boats arrive.`} The purple area always covers every boat so far.</div>
       <div className="anaopts">
         <label><input type="checkbox" checked={opts.shape} onChange={(e) => setOpts.shape(e.target.checked)} /> Spread of the fleet</label>
         <label><input type="checkbox" checked={opts.avg} onChange={(e) => setOpts.avg(e.target.checked)} /> Average path</label>
@@ -917,7 +920,7 @@ function AnalysisPanel({ hideHead, tracks, profiles, reference, masterId, tEff, 
             <>
               <div className="wx-h" style={{ marginTop: 10 }}>{boat.name}</div>
               <svg className="anachart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Cross-track position against progress">
-                <path d={(() => { const ix = reference.maxC.map((_, j) => j).filter((j) => reference.maxC[j] != null && reference.minC[j] != null); return ix.length < 2 ? '' : `${ix.map((j, k) => `${k ? 'L' : 'M'}${X(j).toFixed(1)},${Y(reference.maxC[j]!).toFixed(1)}`).join('')}${[...ix].reverse().map((j) => `L${X(j).toFixed(1)},${Y(reference.minC[j]!).toFixed(1)}`).join('')}Z`; })()} fill="rgba(154,134,255,.25)" />
+                <path d={(() => { const ix = bnd!.maxC.map((_, j) => j).filter((j) => bnd!.maxC[j] != null && bnd!.minC[j] != null); return ix.length < 2 ? '' : `${ix.map((j, k) => `${k ? 'L' : 'M'}${X(j).toFixed(1)},${Y(bnd!.maxC[j]!).toFixed(1)}`).join('')}${[...ix].reverse().map((j) => `L${X(j).toFixed(1)},${Y(bnd!.minC[j]!).toFixed(1)}`).join('')}Z`; })()} fill="rgba(154,134,255,.25)" />
                 <line x1={pad} x2={W - pad} y1={H / 2} y2={H / 2} stroke="rgba(255,255,255,.15)" />
                 <path d={line(reference.fastest.c)} fill="none" stroke="#4ade80" strokeWidth="1.5" />
                 <path d={line(reference.avgC)} fill="none" stroke="#fff" strokeWidth="1.5" strokeDasharray="4 3" />
