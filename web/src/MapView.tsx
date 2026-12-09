@@ -79,7 +79,10 @@ const MapView = forwardRef<MapHandle, Props>((p, ref) => {
       const m = mapRef.current; if (!m || !pts.length) return;
       const b = new maplibregl.LngLatBounds(); pts.forEach(([la, lo]) => b.extend([lo, la]));
       const narrow = window.innerWidth < 800;
-      m.fitBounds(b, { padding: narrow ? { top: 90, bottom: 260, left: 30, right: 30 } : { top: 80, bottom: 120, left: 340, right: 340 }, maxZoom, duration: 900 });
+      // Fit into the part of the map that is actually visible: not under the Boat Selector on the left or the Data panel on the right.
+      const covered = (sel: string, side: 'left' | 'right') => { const el = document.querySelector(sel) as HTMLElement | null; if (!el || getComputedStyle(el).display === 'none' || getComputedStyle(el).visibility === 'hidden') return 0; const r = el.getBoundingClientRect(); const w = box.current?.getBoundingClientRect().width ?? window.innerWidth; const v = side === 'left' ? r.right : w - r.left; return Math.max(0, Math.min(v, w * 0.7)); };
+      const left = narrow ? 0 : covered('.sidebar', 'left'), right = narrow ? 0 : covered('.datap.open', 'right') + 72; // 72: the zoom / replay buttons beside the right edge
+      m.fitBounds(b, { padding: narrow ? { top: 90, bottom: 260, left: 30, right: 30 } : { top: 80, bottom: 150, left: left + 40, right: right + 40 }, maxZoom, duration: 900 });
     },
     prefetchImages(urls) { const pool = satPool.current; for (const u of urls) { let mp = pool.get(u); if (!mp) { mp = new Map(); pool.set(u, mp); const im = new Image(); im.src = u; mp.set('img', im); } } while (pool.size > 64) pool.delete(pool.keys().next().value!); },
     prefetchSat(templates, maxzoom) { // load upcoming frames into detached <img>s kept in memory (NASA tiles are not browser-cacheable)
