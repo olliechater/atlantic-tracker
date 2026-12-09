@@ -243,17 +243,17 @@ export default function App() {
     return { bands: anaShape ? shapeBands(anaRef) : [], avg: anaAvg ? pathLonLat(anaRef.avgC) : [], fast: anaFast ? pathLonLat(anaRef.fastest.c) : [] };
   }, [anaRef, anaShape, anaAvg, anaFast]);
   const master = master0; // the boat you are looking at: Hummingbird at launch, or the one you click
-  const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => isShown(b.id)).map(({ i, ...b }) => ({ ...b, hb: b.id === master })), [fleetAt, showFleet, shownSet, master]); // the master boat gets the emphasised marker
+  const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => isShown(b.id)).map(({ i, ...b }) => ({ ...b, hb: b.id === master })), [fleetAt, showFleet, shownSet, master, cvHide]); // the master boat gets the emphasised marker
 
   // The master boat (Hummingbird at launch, or whichever boat you click) gets the thick line; every boat is treated the same.
   const hbTrack = useMemo<[number, number][]>(() => {
     const t = master ? tracks.find((x) => x.id === master) : null;
     if (!t || !isShown(t.id)) return [];
     return t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo]);
-  }, [tracks, master, tEff, shownSet, showFleet]); // eslint-disable-line
+  }, [tracks, master, tEff, shownSet, showFleet, cvHide]); // eslint-disable-line
   const otherTracks = useMemo<[number, number][][]>(() => {
     return tracks.filter((t) => t.id !== master && isShown(t.id)).map((t) => t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo])).filter((t) => t.length > 1);
-  }, [tracks, master, shownSet, showFleet, Math.floor(tEff / 1800)]); // eslint-disable-line
+  }, [tracks, master, shownSet, showFleet, cvHide, Math.floor(tEff / 1800)]); // eslint-disable-line
 
   const jIdx = useMemo(() => { let r = -1; for (let i = 0; i < journey.length; i++) { if (Date.parse(journey[i].ts_utc) / 1000 <= tEff) r = i; else break; } return r; }, [journey, tEff]);
   const route: RoutePt[] = useMemo(() => {
