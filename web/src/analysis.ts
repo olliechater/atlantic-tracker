@@ -33,6 +33,11 @@ export interface Profile {
 /** A boat whose latest report is still not this far along the course (e.g. it turned for Portugal, even after a short start) is counted as not having attempted the crossing. */
 export const ATTEMPT_S = 0.05;
 export const attempted = (p: Profile | undefined) => !p || p.lastS >= ATTEMPT_S;
+/** Boats known not to have attempted the crossing, whatever their track looks like. Add a name here to have "Hide boats that didn't attempt transatlantic" hide it too. */
+export const NON_STARTERS = ['Firesong', 'Free at last'];
+const norm = (n: string) => n.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const nonStarterSet = new Set(NON_STARTERS.map(norm));
+export const isNonStarter = (name: string) => nonStarterSet.has(norm(name));
 /** Resample one boat's track onto the common progress grid. */
 export function profileOf(pts: Fix[]): Profile {
   const c: (number | null)[] = new Array(GRID).fill(null), t: (number | null)[] = new Array(GRID).fill(null);

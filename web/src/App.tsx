@@ -6,7 +6,7 @@ import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
 import DataTabs from './DataTabs';
 import type { RW } from './analytics';
-import { START, FINISH, profileOf, referenceAt, partialReferenceAt, attempted, shapeBands, pathLonLat, deviation, FINISH_RADIUS_NM, GRID, type Profile, type Reference, type Deviation } from './analysis';
+import { START, FINISH, profileOf, referenceAt, partialReferenceAt, attempted, isNonStarter, shapeBands, pathLonLat, deviation, FINISH_RADIUS_NM, GRID, type Profile, type Reference, type Deviation } from './analysis';
 import { routeLabel } from './analytics';
 
 const STALE_S = 8 * 3600;
@@ -233,7 +233,7 @@ export default function App() {
   const [exclCV, setExclCV] = useState(true), [hideNA, setHideNA] = useState(true); // Boat Selector filters: boats via Cape Verde, boats that never really set off
   const profiles = useMemo(() => new Map(tracks.map((t) => [t.id, profileOf(t.pts)] as [string, Profile])), [tracks]);
   // Boats filtered out by the Boat Selector checkboxes. They leave the map, the list and every Data chart (the selected boat itself always stays on the map).
-  const filteredOut = useMemo(() => new Set(tracks.filter((t) => { const p = profiles.get(t.id); return (exclCV && p?.viaCV) || (hideNA && !attempted(p)); }).map((t) => t.id)), [tracks, profiles, exclCV, hideNA]);
+  const filteredOut = useMemo(() => new Set(tracks.filter((t) => { const p = profiles.get(t.id); return (exclCV && p?.viaCV) || (hideNA && (!attempted(p) || isNonStarter(t.name))); }).map((t) => t.id)), [tracks, profiles, exclCV, hideNA]);
   const cvHide = useMemo(() => { const s = new Set(filteredOut); if (master0) s.delete(master0); return s; }, [filteredOut, master0]);
   const dataTracks = useMemo(() => tracks.filter((t) => !filteredOut.has(t.id) && (showFleetSel || shownSet.has(t.id))), [tracks, filteredOut, showFleetSel, shownSet]);
   // Route analysis: the boats that have finished; before anyone has, every boat on the water plus the three furthest along.

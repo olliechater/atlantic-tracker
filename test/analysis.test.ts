@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { START, FINISH, profileOf, referenceAt, partialReferenceAt, shapeBands, attempted, deviation, frame, GRID, type TrackLite, type Fix } from '../web/src/analysis.ts';
+import { START, FINISH, profileOf, referenceAt, partialReferenceAt, shapeBands, attempted, isNonStarter, deviation, frame, GRID, type TrackLite, type Fix } from '../web/src/analysis.ts';
 
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
 // a synthetic boat: straight line start -> finish with an optional bulge north/south (degrees of latitude) mid-way, reporting every `step` hours
@@ -83,4 +83,9 @@ test('a boat that sailed west for a day and then turned for Portugal still did n
   for (let i = 0; i <= 10; i++) pts.push([t0 + i * 3600 * 3, lerp(START.lat, START.lat - 1, i / 10), lerp(START.lon, START.lon - 3.5, i / 10)]); // ~5% west
   for (let i = 1; i <= 30; i++) pts.push([t0 + (10 + i) * 3600 * 3, lerp(START.lat - 1, 38.7, i / 30), lerp(START.lon - 3.5, -9.1, i / 30)]);
   const p = profileOf(pts); assert.ok(p.maxS > 0.04); assert.equal(attempted(p), false);
+});
+
+test('boats on the known non-starter list are matched whatever the spelling', () => {
+  assert.ok(isNonStarter('Firesong') && isNonStarter('FREE AT LAST') && isNonStarter(' free  at-last '));
+  assert.equal(isNonStarter('Hummingbird'), false);
 });
