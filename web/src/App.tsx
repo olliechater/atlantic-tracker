@@ -6,8 +6,7 @@ import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
 import DataTabs from './DataTabs';
 import type { RW } from './analytics';
-import { START, FINISH, profileOf, referenceAt, partialReferenceAt, ringsFor, attempted, isNonStarter, shapeBands, pathLonLat, deviation, FINISH_RADIUS_NM, GRID, type Profile, type Reference, type Deviation } from './analysis';
-import { routeLabel, groupBandsAt } from './analytics';
+import { START, FINISH, profileOf, referenceAt, partialReferenceAt, attempted, isNonStarter, shapeBands, pathLonLat, deviation, FINISH_RADIUS_NM, GRID, type Profile, type Reference, type Deviation } from './analysis';
 
 const STALE_S = 8 * 3600;
 const HOUR = 3600;
@@ -242,11 +241,9 @@ export default function App() {
   const anaBounds = useMemo(() => (dataOpen ? partialReferenceAt(dataTracks, profiles, tEff) : null), [dataOpen, profiles, dataTracks, tEff]);
   const anaOverlay = useMemo(() => {
     if (!anaRef) return null;
-    // Blue: the bounds of every boat. Pink: one band around the average path of each route group, fading out quickly (strongest at the average).
-    const PINK_FR = [1, 0.8, 0.6, 0.45, 0.3, 0.18], PINK_A = [0.04, 0.06, 0.1, 0.16, 0.25, 0.35];
-    const groups = anaShape ? groupBandsAt(dataTracks, profiles, tEff).flatMap((g) => ringsFor(g.avgC, g.minC, g.maxC, PINK_FR).map((ring, k) => ({ ring, a: PINK_A[k] }))) : [];
-    return { bands: anaShape && anaBounds ? shapeBands(anaBounds, 1) : [], groups, avg: anaAvg ? pathLonLat(anaRef.avgC) : [], fast: anaFast ? pathLonLat(anaRef.fastest.c) : [] };
-  }, [anaRef, anaBounds, anaShape, anaAvg, anaFast, dataTracks, profiles, tEff]);
+    // Purple at the average path fading out to blue at the edge of the fleet (every boat so far)
+    return { bands: anaShape && anaBounds ? shapeBands(anaBounds) : [], avg: anaAvg ? pathLonLat(anaRef.avgC) : [], fast: anaFast ? pathLonLat(anaRef.fastest.c) : [] };
+  }, [anaRef, anaBounds, anaShape, anaAvg, anaFast]);
   const master = master0; // the boat you are looking at: Hummingbird at launch, or the one you click
   const fleetPts: FleetPt[] = useMemo(() => fleetAt.filter((b) => isShown(b.id)).map(({ i, ...b }) => ({ ...b, hb: b.id === master })), [fleetAt, showFleet, shownSet, master, cvHide]); // the master boat gets the emphasised marker
 
@@ -629,17 +626,16 @@ export default function App() {
           <label><input type="checkbox" checked={exclCV} onChange={(e) => setExclCV(e.target.checked)} /> Exclude boats via Cape Verde</label>
           <label><input type="checkbox" checked={hideNA} onChange={(e) => setHideNA(e.target.checked)} /> Hide boats that didn't attempt transatlantic</label>
         </div>
-        <div className="boats-head"><span className="c-tog" /><span className="c-star" /><span className="nm">Boat</span><span className="c-route">Route group</span><span className="c-rep">Reports</span><span className="c-dist">Distance traveled</span><span className="c-last">Last report</span></div>
+        <div className="boats-head"><span className="c-tog" /><span className="c-star" /><span className="nm">Boat</span><span className="c-dist">Distance traveled</span><span className="c-dur">Duration</span><span className="c-last">Last report</span></div>
         <ul className="boats" onMouseLeave={() => setHoverId(null)}>
           {list.map((b) => (
             <li key={b.id} className={`${b.sel ? 'sel' : ''} ${b.hb ? 'hbrow' : ''}`} onClick={() => jumpTo(b.id)} onMouseEnter={() => { if (window.innerWidth >= 900) setHoverId(b.id); }}>
               <button role="switch" aria-checked={isShown(b.id)} aria-label={`Show ${b.name} on the map`} className={`tog ${isShown(b.id) ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); toggleShown(b.id); }}><i /></button>
               <button className={`star ${favSet.has(b.id) ? 'on' : ''}`} aria-label={favSet.has(b.id) ? `Remove ${b.name} from favourites` : `Add ${b.name} to favourites`} aria-pressed={favSet.has(b.id)} onClick={(e) => { e.stopPropagation(); toggleFav(b.id); }}>{favSet.has(b.id) ? '★' : '☆'}</button>
               <span className="nm">{b.name}</span>
-              <span className="c-route">{routeLabel(profiles.get(b.id), tEff) ?? '–'}</span>
-              <span className="c-rep">{(b.i + 1).toLocaleString()}</span>
               <span className="c-dist">{nmFmt(cumNm.get(b.id)?.[b.i] ?? 0)} nm</span>
-              <span className={`c-last ${b.stale ? 'bad' : ''}`}>{fmtAgo(tAge - b.t)}</span>
+              <span className="c-dur">{(() => { const p = profiles.get(b.id), fin = p?.finishT != null && p.finishT <= tEff; return fmtDur(((fin ? p!.finishT! : tAge) - (p?.startT ?? b.t))); })()}</span>
+              <span className={`c-last ${b.stale && !(profiles.get(b.id)?.finishT != null && profiles.get(b.id)!.finishT! <= tEff) ? 'bad' : ''}`}>{profiles.get(b.id)?.finishT != null && profiles.get(b.id)!.finishT! <= tEff ? 'finished' : fmtAgo(tAge - b.t)}</span>
             </li>
           ))}
         </ul>
@@ -903,7 +899,7 @@ function AnalysisPanel({ hideHead, tracks, profiles, reference, bounds, masterId
   return (
     <>
       {!hideHead && <div className="info-h"><div className="bn">Route analysis</div><button className="x" onClick={onClose} aria-label="Close">✕</button></div>}
-      <div className="note">{reference?.partial ? 'Nobody has finished by this time, so the green line is the average of the three furthest along.' : `The average and fastest paths come from the boats that have finished (within ${FINISH_RADIUS_NM} nm of Rodney Bay) by the time on the timeline, so they change as more boats arrive.`} The blue area always covers every boat so far; each pink band follows the average path of the Northern, Central or Southern boats.</div>
+      <div className="note">{reference?.partial ? 'Nobody has finished by this time, so the green line is the average of the three furthest along.' : `The average and fastest paths come from the boats that have finished (within ${FINISH_RADIUS_NM} nm of Rodney Bay) by the time on the timeline, so they change as more boats arrive.`} The purple area always covers every boat so far.</div>
       <div className="anaopts">
         <label><input type="checkbox" checked={opts.shape} onChange={(e) => setOpts.shape(e.target.checked)} /> Spread of the fleet</label>
         <label><input type="checkbox" checked={opts.avg} onChange={(e) => setOpts.avg(e.target.checked)} /> Average path</label>
@@ -923,7 +919,7 @@ function AnalysisPanel({ hideHead, tracks, profiles, reference, bounds, masterId
             <>
               <div className="wx-h" style={{ marginTop: 10 }}>{boat.name}</div>
               <svg className="anachart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Cross-track position against progress">
-                <path d={(() => { const ix = bnd!.maxC.map((_, j) => j).filter((j) => bnd!.maxC[j] != null && bnd!.minC[j] != null); return ix.length < 2 ? '' : `${ix.map((j, k) => `${k ? 'L' : 'M'}${X(j).toFixed(1)},${Y(bnd!.maxC[j]!).toFixed(1)}`).join('')}${[...ix].reverse().map((j) => `L${X(j).toFixed(1)},${Y(bnd!.minC[j]!).toFixed(1)}`).join('')}Z`; })()} fill="rgba(59,130,246,.3)" />
+                <path d={(() => { const ix = bnd!.maxC.map((_, j) => j).filter((j) => bnd!.maxC[j] != null && bnd!.minC[j] != null); return ix.length < 2 ? '' : `${ix.map((j, k) => `${k ? 'L' : 'M'}${X(j).toFixed(1)},${Y(bnd!.maxC[j]!).toFixed(1)}`).join('')}${[...ix].reverse().map((j) => `L${X(j).toFixed(1)},${Y(bnd!.minC[j]!).toFixed(1)}`).join('')}Z`; })()} fill="rgba(154,134,255,.25)" />
                 <line x1={pad} x2={W - pad} y1={H / 2} y2={H / 2} stroke="rgba(255,255,255,.15)" />
                 <path d={line(reference.fastest.c)} fill="none" stroke="#4ade80" strokeWidth="1.5" />
                 <path d={line(reference.avgC)} fill="none" stroke="#fff" strokeWidth="1.5" strokeDasharray="4 3" />

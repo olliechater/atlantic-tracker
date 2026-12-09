@@ -194,28 +194,3 @@ export function avgSpeed(pts: Fix[], t: number): number | null {
   const L = legs(pts.filter((p) => p[0] <= t)); if (!L.length) return null;
   const secs = L[L.length - 1].t - L[0].t0; return secs > 0 ? L.reduce((s, l) => s + l.nm, 0) / (secs / 3600) : null;
 }
-
-// ---- the average path of each route group (Northern / Central / Southern) and how far its boats spread either side of it
-export interface GroupBand { group: Group; n: number; avgC: (number | null)[]; minC: (number | null)[]; maxC: (number | null)[] }
-export function groupBandsAt(tracks: TrackLite[], profiles: Map<string, Profile>, tNow: number, skip?: Set<string>, minHalfNm = 15): GroupBand[] {
-  const by = new Map<Group, Profile[]>();
-  for (const t of tracks) {
-    const p = profiles.get(t.id); if (!p || skip?.has(t.id)) continue;
-    const r = routeGroup(p, tNow); if (!r) continue;
-    (by.get(r.group) ?? by.set(r.group, []).get(r.group)!).push(p);
-  }
-  const sm = (a: (number | null)[], w = 3) => a.map((v, i) => { if (v == null) return null; let s = 0, n = 0; for (let k = i - w; k <= i + w; k++) if (k >= 0 && k < a.length && a[k] != null) { s += a[k]!; n++; } return s / n; });
-  const out: GroupBand[] = [];
-  for (const g of ['north', 'direct', 'south'] as Group[]) {
-    const ps = by.get(g); if (!ps?.length) continue;
-    const avg: (number | null)[] = [], lo: (number | null)[] = [], hi: (number | null)[] = [];
-    for (let j = 0; j < GRID; j++) {
-      let s = 0, n = 0, l = Infinity, h = -Infinity;
-      for (const p of ps) if (p.c[j] != null && p.t[j] != null && p.t[j]! <= tNow) { const v = p.c[j]!; s += v; n++; if (v < l) l = v; if (v > h) h = v; }
-      avg.push(n ? s / n : null); lo.push(n ? l : null); hi.push(n ? h : null);
-    }
-    const a = sm(avg);
-    out.push({ group: g, n: ps.length, avgC: a, minC: sm(lo).map((v, j) => (v == null || a[j] == null ? null : Math.min(v, a[j]! - minHalfNm))), maxC: sm(hi).map((v, j) => (v == null || a[j] == null ? null : Math.max(v, a[j]! + minHalfNm))) });
-  }
-  return out;
-}

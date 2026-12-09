@@ -28,7 +28,7 @@ button:disabled { opacity: .4; cursor: default; }
 .warn { color: var(--amber); }
 .iconbtn { background: var(--panel); font-size: 18px; padding: 5px 11px; }
 
-.sidebar { position: absolute; z-index: 20; left: 0; top: 0; bottom: calc(var(--tl) + var(--nav)); width: 600px; display: flex; flex-direction: column; background: var(--panel); backdrop-filter: blur(12px); border-right: 1px solid var(--line); }
+.sidebar { position: absolute; z-index: 20; left: 0; top: 0; bottom: calc(var(--tl) + var(--nav)); width: 510px; display: flex; flex-direction: column; background: var(--panel); backdrop-filter: blur(12px); border-right: 1px solid var(--line); }
 .sb-head { padding: 14px 14px 6px; } .sb-head h1 { font-size: 16px; margin: 0; letter-spacing: .2px; } .sub { color: var(--mut); font-size: 12px; margin-top: 2px; }
 .search { margin: 8px 12px; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line); background: rgba(255,255,255,.07); outline: none; }
 .opts { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0 14px 8px; color: var(--mut); font-size: 12.5px; } .opts label { display: flex; align-items: center; gap: 5px; }
@@ -153,9 +153,9 @@ button:disabled { opacity: .4; cursor: default; }
 .wx:not(.open),.info:not(.open){display:none}
 .tzl{font-size:10px;color:var(--mut);text-align:center;margin:2px 0 -2px}
 @media (min-width:900px){
-  .app:not(.sb-closed) .wxpill{left:612px}
+  .app:not(.sb-closed) .wxpill{left:522px}
   .wx{right:auto;top:auto;left:12px;bottom:calc(var(--tl) + 92px);width:300px;max-height:calc(100% - var(--tl) - 120px)}
-  .app:not(.sb-closed) .wx{left:612px}
+  .app:not(.sb-closed) .wx{left:522px}
   .info{top:68px;right:12px;max-height:calc(100% - 68px - var(--tl) - 12px)}
 }
 @media (max-width:899px){
@@ -249,7 +249,7 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
   .bsel.sb-open { display: none; }
   .app:not(.sb-closed) .info:not(.open) { display: block; }
   .sb-closed .info { display: none !important; }
-  .info { left: 612px; right: auto; top: 12px; width: 300px; max-height: calc(54% - 12px); }
+  .info { left: 522px; right: auto; top: 12px; width: 300px; max-height: calc(54% - 12px); }
 }
 @media (max-width: 899px) {
   .statuschip.tr { display: none; }
@@ -265,7 +265,7 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
 
 .wxrep-btn { margin-top: 8px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.06); font-weight: 600; font-size: 13px; cursor: pointer; width: 100%; }
 .wxrep-btn.on { background: var(--hb); border-color: var(--hb); }
-.wxrep { position: absolute; z-index: 12; left: 924px; top: 12px; width: 320px; max-height: calc(54% - 12px); overflow-y: auto; padding: 12px; background: var(--panel); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: 12px; }
+.wxrep { position: absolute; z-index: 12; left: 834px; top: 12px; width: 320px; max-height: calc(54% - 12px); overflow-y: auto; padding: 12px; background: var(--panel); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: 12px; }
 .wxrep:not(.open) { display: none; }
 @media (min-width: 900px) { .sb-closed .wxrep { left: 324px; } .sb-closed .wxrep.open { top: 64px; left: 324px; } }
 @media (max-width: 899px) { .wxrep { left: 8px; right: 8px; width: auto; top: auto; bottom: calc(var(--tl) + var(--nav) + 8px); max-height: 52vh; z-index: 31; } }
@@ -292,10 +292,6 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
 .datap.open { transform: none; visibility: visible; }
 @media (max-width: 899px) { .datap, .datap:not(.open) { left: auto; right: 0; top: 0; bottom: calc(var(--tl) + var(--nav)); width: min(92vw, 420px); max-height: none; z-index: 14; padding-top: calc(14px + env(safe-area-inset-top)); } }
 
-/* Boat Selector: route group column */
-.c-route { flex: none; width: 118px; font-size: 11px; line-height: 1.2; color: var(--mut); text-align: left; }
-.boats-head .c-route { font-size: 11px; }
-@media (max-width: 899px) { .c-route { width: 78px; font-size: 10px; } }
 
 /* With the Data panel open (desktop) the map controls and replay buttons sit over the visible map, left of the panel */
 .rightcol, .playcol { transition: right .22s; }
@@ -310,3 +306,7 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
   .resizing { user-select: none; cursor: ew-resize; }
   .resizing .rightcol, .resizing .playcol { transition: none; }
 }
+
+.c-dur { flex: none; width: 74px; text-align: right; white-space: nowrap; font-size: 12px; color: var(--mut); }
+.boats-head .c-dur { font-size: 11px; }
+@media (max-width: 899px) { .c-dur { width: 58px; font-size: 11px; } }
