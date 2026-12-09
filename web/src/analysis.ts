@@ -28,10 +28,11 @@ export interface Profile {
   c: (number | null)[]; t: (number | null)[]; // cross-track and time at each progress sample (first time the boat reached it)
   finishT: number | null; viaCV: boolean; startT: number;
   maxS: number; // furthest progress along the course the boat ever reached (0 = never left the start, 1 = at the finish)
+  lastS: number; // progress along the course at its latest report (negative = it ended up on the far side of the start, e.g. off Portugal)
 }
-/** A boat that never got this far along the course (e.g. it turned for Portugal) is counted as not having attempted the crossing. */
+/** A boat whose latest report is still not this far along the course (e.g. it turned for Portugal, even after a short start) is counted as not having attempted the crossing. */
 export const ATTEMPT_S = 0.05;
-export const attempted = (p: Profile | undefined) => !p || p.maxS >= ATTEMPT_S;
+export const attempted = (p: Profile | undefined) => !p || p.lastS >= ATTEMPT_S;
 /** Resample one boat's track onto the common progress grid. */
 export function profileOf(pts: Fix[]): Profile {
   const c: (number | null)[] = new Array(GRID).fill(null), t: (number | null)[] = new Array(GRID).fill(null);
@@ -63,7 +64,7 @@ export function profileOf(pts: Fix[]): Profile {
     } else { maxS = fr[0].s; if (fr[0].s <= 0) { c[0] = fr[0].c; t[0] = fr[0].t; j = 1; } }
     if (finishT != null && j >= GRID) break;
   }
-  return { c, t, finishT, viaCV, startT: pts.length ? pts[0][0] : 0, maxS: reach };
+  return { c, t, finishT, viaCV, startT: pts.length ? pts[0][0] : 0, maxS: reach, lastS: fr.length ? fr[fr.length - 1].s : 0 };
 }
 
 export interface Reference {

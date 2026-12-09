@@ -77,3 +77,10 @@ test('a boat that turns for Portugal never counts as having attempted the crossi
   assert.equal(attempted(profileOf(boat('a', 0, 300).pts)), true);
   assert.equal(attempted(profileOf(boat('a', 0, 300).pts.slice(0, 8))), true); // ~13% of the way is an attempt
 });
+
+test('a boat that sailed west for a day and then turned for Portugal still did not attempt the crossing', () => {
+  const t0 = 1_000_000, pts: Fix[] = [];
+  for (let i = 0; i <= 10; i++) pts.push([t0 + i * 3600 * 3, lerp(START.lat, START.lat - 1, i / 10), lerp(START.lon, START.lon - 3.5, i / 10)]); // ~5% west
+  for (let i = 1; i <= 30; i++) pts.push([t0 + (10 + i) * 3600 * 3, lerp(START.lat - 1, 38.7, i / 30), lerp(START.lon - 3.5, -9.1, i / 30)]);
+  const p = profileOf(pts); assert.ok(p.maxS > 0.04); assert.equal(attempted(p), false);
+});
