@@ -120,10 +120,17 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
         { id: 'most', label: 'Most Mileage', color: BEST, y: keys.map((t) => Math.max(...by(t))), w: 1.4 },
         { id: 'med', label: 'Fleet median mileage', color: MID, y: keys.map((t) => median(by(t))), w: 2, dash: '4 3' },
         ...(selId ? [{ id: 'sel', label: `Selected Boat ${selName} Mileage`, color: SEL, w: 2.6, y: keys.map((t) => days.get(selId)?.find((x) => x.t === t)?.nm ?? null) }] : [])];
+      const total = new Map(el.map((b) => [b.id, legs(b.pts.filter((p) => p[0] <= tq)).reduce((a, l) => a + l.nm, 0)] as [string, number])), order = [...total].sort((a, b) => b[1] - a[1]);
+      const most = order[0]?.[0], least = order.length > 1 ? order[order.length - 1][0] : undefined;
+      const rows = [...new Set([most, least, selId].filter((x): x is string => !!x))];
+      const tag = (id: string) => [id === most ? 'most' : '', id === least ? 'least' : '', id === selId ? 'selected' : ''].filter(Boolean).join(' / ');
       return <>
         <div className="note">Nautical miles sailed in each ship’s day (12:00 to 12:00 UTC), complete days only. A leg’s distance is shared across days by time.</div>
         <Chart xs={keys} series={series} xFmt={fmtDay} now={tq} yMin={0} />
         <Key items={series.map((s) => ({ label: s.label, color: s.color, dash: !!s.dash }))} />{noSel}
+        <Tbl head={['Boat', 'Total nm', 'Avg nm/day', 'Best day', 'Worst day']} rows={rows.map((id) => { const d = days.get(id) ?? [], best = d.length ? d.reduce((a, b) => (b.nm > a.nm ? b : a)) : null, worst = d.length ? d.reduce((a, b) => (b.nm < a.nm ? b : a)) : null;
+          return [<span style={{ color: id === selId ? SEL : id === most ? BEST : WORST }}>{names.get(id)} <small style={{ opacity: 0.6 }}>{tag(id)}</small></span>, f0(total.get(id)!), d.length ? f0(mean(d.map((x) => x.nm))) : '–', best ? `${f0(best.nm)} · ${fmtDay(best.t)}` : '–', worst ? `${f0(worst.nm)} · ${fmtDay(worst.t)}` : '–']; })} />
+        <div className="note">Most and least are by total distance sailed so far.</div>
       </>;
     }
 
@@ -137,12 +144,13 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
         ...(selId && selId !== fin ? [{ id: 'sel', label: `Selected boat · ${selName}`, color: SEL, w: 2.6, y: ys(selId) }] : [])];
       return <>
         <div className="note">Ranked by distance still to go to Rodney Bay at each boat’s latest report; finishers rank by finish time. Move the timeline to watch it change.</div>
-        <Tbl head={['#', 'Boat', 'To go', 'Gap', '24 h']} rows={rows.slice(0, 40).map((r) => { const p = prev.get(r.id), d = p == null ? null : p - r.rank;
-          return [r.rank, <a className="lnk" onClick={() => onPick(r.id)} style={r.id === selId ? { color: SEL, fontWeight: 700 } : r.id === fin ? { color: BEST } : undefined}>{r.name}{tq - r.lastT > 36 * 3600 ? ' ·' : ''}</a>, r.finished ? 'finished' : `${f0(r.dtg)} nm`, r.finished ? fmtDay(r.finishT!) : r.rank === 1 ? '–' : `+${f0(r.dtg - lead)}`, d == null ? 'new' : d > 0 ? `▲${d}` : d < 0 ? `▼${-d}` : '–']; })} />
-        {rows.length > 40 && <div className="note">Showing the first 40 of {rows.length}.</div>}
         <div className="wx-h">Rank over time</div>
         <Chart xs={xs} series={series} xFmt={fmtDay} yRev yMin={1} now={tq} h={170} />
         <Key items={[...(fin ? [{ label: `Fastest finisher · ${names.get(fin)}`, color: BEST }] : []), ...(selId ? [{ label: `Selected boat · ${selName}`, color: SEL }] : []), { label: `All ${el.length} boats`, color: MID }]} />{noSel}
+        <div className="wx-h">Standings</div>
+        <Tbl head={['#', 'Boat', 'To go', 'Gap', '24 h']} rows={rows.slice(0, 40).map((r) => { const p = prev.get(r.id), d = p == null ? null : p - r.rank;
+          return [r.rank, <a className="lnk" onClick={() => onPick(r.id)} style={r.id === selId ? { color: SEL, fontWeight: 700 } : r.id === fin ? { color: BEST } : undefined}>{r.name}{tq - r.lastT > 36 * 3600 ? ' ·' : ''}</a>, r.finished ? 'finished' : `${f0(r.dtg)} nm`, r.finished ? fmtDay(r.finishT!) : r.rank === 1 ? '–' : `+${f0(r.dtg - lead)}`, d == null ? 'new' : d > 0 ? `▲${d}` : d < 0 ? `▼${-d}` : '–']; })} />
+        {rows.length > 40 && <div className="note">Showing the first 40 of {rows.length}.</div>}
       </>;
     }
 

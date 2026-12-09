@@ -230,7 +230,7 @@ export default function App() {
   };
   // Route analysis (Data panel): average / fastest path of the boats that have finished by the timeline time.
   const [anaShape, setAnaShape] = useState(true), [anaAvg, setAnaAvg] = useState(true), [anaFast, setAnaFast] = useState(true);
-  const [exclCV, setExclCV] = useState(false), [hideNA, setHideNA] = useState(false); // Boat Selector filters: boats via Cape Verde, boats that never really set off
+  const [exclCV, setExclCV] = useState(true), [hideNA, setHideNA] = useState(true); // Boat Selector filters: boats via Cape Verde, boats that never really set off
   const profiles = useMemo(() => new Map(tracks.map((t) => [t.id, profileOf(t.pts)] as [string, Profile])), [tracks]);
   // Boats filtered out by the Boat Selector checkboxes. They leave the map, the list and every Data chart (the selected boat itself always stays on the map).
   const filteredOut = useMemo(() => new Set(tracks.filter((t) => { const p = profiles.get(t.id); return (exclCV && p?.viaCV) || (hideNA && !attempted(p)); }).map((t) => t.id)), [tracks, profiles, exclCV, hideNA]);
@@ -621,7 +621,7 @@ export default function App() {
         <div className="opts">
           <label><input type="checkbox" checked={showFleetSel} onChange={(e) => setShowFleet(e.target.checked)} /> Show all boats</label>
           <label><input type="checkbox" checked={exclCV} onChange={(e) => setExclCV(e.target.checked)} /> Exclude boats via Cape Verde</label>
-          <label><input type="checkbox" checked={hideNA} onChange={(e) => setHideNA(e.target.checked)} /> Hide boats that didn't attempt</label>
+          <label><input type="checkbox" checked={hideNA} onChange={(e) => setHideNA(e.target.checked)} /> Hide boats that didn't attempt transatlantic</label>
         </div>
         <div className="boats-head"><span className="c-tog" /><span className="c-star" /><span className="nm">Boat</span><span className="c-route">Route group</span><span className="c-rep">Reports</span><span className="c-dist">Distance traveled</span><span className="c-last">Last report</span></div>
         <ul className="boats" onMouseLeave={() => setHoverId(null)}>
