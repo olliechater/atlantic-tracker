@@ -6,7 +6,7 @@ import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
 import DataTabs from './DataTabs';
 import type { RW } from './analytics';
-import { profileOf, referenceAt, partialReferenceAt, attempted, shapeBands, pathLonLat, deviation, FINISH_RADIUS_NM, GRID, type Profile, type Reference, type Deviation } from './analysis';
+import { START, FINISH, profileOf, referenceAt, partialReferenceAt, attempted, shapeBands, pathLonLat, deviation, FINISH_RADIUS_NM, GRID, type Profile, type Reference, type Deviation } from './analysis';
 import { routeLabel } from './analytics';
 
 const STALE_S = 8 * 3600;
@@ -672,6 +672,8 @@ export default function App() {
             </div>
             <table className="kv"><tbody>
               <tr><td>Position</td><td>{fmtPos(selBoat.lat, selBoat.lon)}</td></tr>
+              <tr><td>To St Lucia</td><td>{Math.round(haversineNm([selBoat.lat, selBoat.lon], [FINISH.lat, FINISH.lon])).toLocaleString()} nm</td></tr>
+              <tr><td>From Gran Canaria</td><td>{Math.round(haversineNm([selBoat.lat, selBoat.lon], [START.lat, START.lon])).toLocaleString()} nm</td></tr>
               <tr><td>Reported</td><td>{fmtLocal(selBoat.t)}</td></tr>
               <tr><td>Speed</td><td>{derived ? `${derived.sog.toFixed(1)} kn` : 'n/a'}</td></tr>
               <tr><td>Heading</td><td>{derived ? `${Math.round(derived.cog)}° ${compass(derived.cog)}` : 'n/a'}</td></tr>

@@ -300,3 +300,4 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
 /* With the Data panel open (desktop) the map controls and replay buttons sit over the visible map, left of the panel */
 .rightcol, .playcol { transition: right .22s; }
 @media (min-width: 900px) { .data-open .rightcol, .data-open .playcol { right: 452px; } }
+.info .kv td:first-child { width: 124px; white-space: nowrap; }
