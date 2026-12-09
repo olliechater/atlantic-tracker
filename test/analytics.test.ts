@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { START, FINISH, profileOf, type TrackLite, type Fix } from '../web/src/analysis.ts';
+import { START, FINISH, GRID, profileOf, type TrackLite, type Fix } from '../web/src/analysis.ts';
 import { legs, dailyRuns, fullDays, leaderboard, routeGroup, spreadSeries, exposure, paceIndex, segmentGains, speedBins, eligible, DAY, type RW } from '../web/src/analytics.ts';
 
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
@@ -51,4 +51,13 @@ test('speed bins and eligibility', () => {
   const a = boat('a', 0, 300), sb = speedBins([a], a.pts[0][0], a.pts[a.pts.length - 1][0]); assert.ok(sb.fleet.filter((x) => x != null).length > 40);
   const dnf = { id: 'x', name: 'x', pts: a.pts.slice(0, 30) }, ts = [a, dnf], p = profs(ts);
   assert.deepEqual(eligible(ts, p, a.pts[0][0] + 500 * 3600, true).map((t) => t.id), ['a']);
+});
+
+test('route label: group name, with "(via Cape Verde)" for boats that passed it', async () => {
+  const { routeLabel } = await import('../web/src/analytics.ts');
+  const base = { c: Array(GRID).fill(null), t: Array(GRID).fill(null), finishT: null, startT: 0, maxS: 1 } as any;
+  const mk = (cv: boolean, c: number) => ({ ...base, viaCV: cv, c: base.c.map((_: any, j: number) => (j <= 80 ? c : null)), t: base.t.map((_: any, j: number) => (j <= 80 ? j * 3600 : null)) });
+  assert.equal(routeLabel(mk(false, 100), 1e9), 'Northern'); assert.equal(routeLabel(mk(false, 0), 1e9), 'Central');
+  assert.equal(routeLabel(mk(true, -100), 1e9), 'Southern (via Cape Verde)'); assert.equal(routeLabel(mk(true, 0), 1e9), 'Central (via Cape Verde)');
+  assert.equal(routeLabel(undefined, 1e9), null);
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { START, FINISH, profileOf, referenceAt, deviation, frame, GRID, type TrackLite, type Fix } from '../web/src/analysis.ts';
+import { START, FINISH, profileOf, referenceAt, partialReferenceAt, shapeBands, attempted, deviation, frame, GRID, type TrackLite, type Fix } from '../web/src/analysis.ts';
 
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
 // a synthetic boat: straight line start -> finish with an optional bulge north/south (degrees of latitude) mid-way, reporting every `step` hours
@@ -54,4 +54,26 @@ test('deviation: a boat 60 nm north of the average reports about +60 nm and its 
   assert.ok(d.maxC > 40 && d.maxC < 80, String(d.maxC));
   assert.ok(d.dtS != null && d.dtS > 0);
   assert.ok(d.sailedNm > d.refNm);
+});
+
+test('before anyone finishes: a bounding area of every boat and the average of the three furthest along', () => {
+  const t0 = 1_000_000, mid = t0 + 100 * 3600;
+  const ts = [boat('a', 0, 300), boat('b', 3, 330), boat('c', -3, 360), boat('d', 1, 400)], p = profs(ts);
+  assert.equal(referenceAt(ts, p, mid, false), null);
+  const r = partialReferenceAt(ts, p, mid)!;
+  assert.ok(r.partial && r.partial.boats === 4 && r.partial.leaders.length === 3);
+  assert.deepEqual([...r.partial.leaders].sort(), ['a', 'b', 'c']); // the three furthest along (d is slowest)
+  const j = 20; // a stretch every boat has reached
+  assert.ok(r.maxC[j]! > r.minC[j]! && r.maxC[j]! >= r.avgC[j]! && r.minC[j]! <= r.avgC[j]!);
+  assert.equal(r.maxC[GRID - 1], null); // nobody is there yet
+  const skip = partialReferenceAt(ts, p, mid, new Set(['b', 'c']))!; assert.equal(skip.partial!.boats, 2);
+  assert.ok(shapeBands(r).length === 1 && shapeBands(r)[0].box);
+  assert.ok(shapeBands(referenceAt(ts, p, t0 + 400 * 3600, false)!).length === 8);
+});
+
+test('a boat that turns for Portugal never counts as having attempted the crossing', () => {
+  const pt: Fix[] = []; for (let i = 0; i <= 40; i++) pt.push([1_000_000 + i * 3600, lerp(START.lat, 38.7, i / 40), lerp(START.lon, -9.1, i / 40)]);
+  assert.equal(attempted(profileOf(pt)), false);
+  assert.equal(attempted(profileOf(boat('a', 0, 300).pts)), true);
+  assert.equal(attempted(profileOf(boat('a', 0, 300).pts.slice(0, 8))), true); // ~13% of the way is an attempt
 });

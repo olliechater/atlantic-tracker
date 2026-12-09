@@ -6,7 +6,8 @@ import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
 import DataTabs from './DataTabs';
 import type { RW } from './analytics';
-import { profileOf, referenceAt, shapeBands, pathLonLat, deviation, FINISH_RADIUS_NM, GRID, type Profile, type Reference, type Deviation } from './analysis';
+import { profileOf, referenceAt, partialReferenceAt, attempted, shapeBands, pathLonLat, deviation, FINISH_RADIUS_NM, GRID, type Profile, type Reference, type Deviation } from './analysis';
+import { routeLabel } from './analytics';
 
 const STALE_S = 8 * 3600;
 const HOUR = 3600;
@@ -72,7 +73,8 @@ export default function App() {
   const neededRef = useRef<string[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [drawer, setDrawer] = useState<null | 'fleet' | 'wx' | 'info' | 'data'>(null);
+  const [drawer, setDrawer] = useState<null | 'fleet' | 'wx' | 'info'>(null);
+  const [dataOpen, setDataOpen] = useState(false); // the Data panel is independent of the other panels, so layers can be switched on while it is open
   const [wxOpen, setWxOpen] = useState(false); // weather report box open; it follows the boat under the pointer, else the selected boat
   const [hoverId, setHoverId] = useState<string | null>(null); // desktop: boat under the pointer in the boat selector
   const [mapReady, setMapReady] = useState(false);
@@ -217,7 +219,7 @@ export default function App() {
   const [shown, setShown] = useState<string[] | null>(null);
   const master0 = sel ?? hb?.id ?? null;
   const shownSet = useMemo(() => new Set(shown ?? (hb ? [hb.id] : [])), [shown, hb]);
-  const showFleet = showFleetSel || drawer === 'data'; // the Data panel shows every boat
+  const showFleet = showFleetSel || dataOpen; // the Data panel shows every boat
   const isShown = (id: string) => (showFleet || shownSet.has(id)) && !cvHide.has(id);
   const toggleShown = (id: string) => {
     const base = showFleet ? new Set(fleetAt.map((b) => b.id)) : new Set(shownSet);
@@ -225,12 +227,15 @@ export default function App() {
     setShowFleet(false); setShown([...base]);
   };
   // Route analysis (Data panel): average / fastest path of the boats that have finished by the timeline time.
-  const [anaEver, setAnaEver] = useState(false);
-  useEffect(() => { if (drawer === 'data') setAnaEver(true); }, [drawer]);
-  const [anaShape, setAnaShape] = useState(true), [anaAvg, setAnaAvg] = useState(true), [anaFast, setAnaFast] = useState(true), [exclCV, setExclCV] = useState(true);
-  const profiles = useMemo(() => (anaEver ? new Map(tracks.map((t) => [t.id, profileOf(t.pts)] as [string, Profile])) : null), [tracks, anaEver]);
-  const cvHide = useMemo(() => (exclCV && drawer === 'data' && profiles ? new Set(tracks.filter((t) => profiles.get(t.id)?.viaCV && t.id !== master0).map((t) => t.id)) : new Set<string>()), [exclCV, drawer, profiles, tracks, master0]);
-  const anaRef = useMemo(() => (drawer === 'data' && profiles ? referenceAt(tracks, profiles, tEff, exclCV) : null), [drawer, profiles, tracks, tEff, exclCV]);
+  const [anaShape, setAnaShape] = useState(true), [anaAvg, setAnaAvg] = useState(true), [anaFast, setAnaFast] = useState(true);
+  const [exclCV, setExclCV] = useState(false), [hideNA, setHideNA] = useState(false); // Boat Selector filters: boats via Cape Verde, boats that never really set off
+  const profiles = useMemo(() => new Map(tracks.map((t) => [t.id, profileOf(t.pts)] as [string, Profile])), [tracks]);
+  // Boats filtered out by the Boat Selector checkboxes. They leave the map, the list and every Data chart (the selected boat itself always stays on the map).
+  const filteredOut = useMemo(() => new Set(tracks.filter((t) => { const p = profiles.get(t.id); return (exclCV && p?.viaCV) || (hideNA && !attempted(p)); }).map((t) => t.id)), [tracks, profiles, exclCV, hideNA]);
+  const cvHide = useMemo(() => { const s = new Set(filteredOut); if (master0) s.delete(master0); return s; }, [filteredOut, master0]);
+  const dataTracks = useMemo(() => tracks.filter((t) => !filteredOut.has(t.id)), [tracks, filteredOut]);
+  // Route analysis: the boats that have finished; before anyone has, every boat on the water plus the three furthest along.
+  const anaRef = useMemo(() => (dataOpen ? referenceAt(dataTracks, profiles, tEff, false) ?? partialReferenceAt(dataTracks, profiles, tEff) : null), [dataOpen, profiles, dataTracks, tEff]);
   const anaOverlay = useMemo(() => {
     if (!anaRef) return null;
     return { bands: anaShape ? shapeBands(anaRef) : [], avg: anaAvg ? pathLonLat(anaRef.avgC) : [], fast: anaFast ? pathLonLat(anaRef.fastest.c) : [] };
@@ -290,14 +295,14 @@ export default function App() {
   // Other boats: model values from the stored forecast grids at each whole hour (loaded only when needed).
   const [routeWx, setRouteWx] = useState<RouteWx | null>(null);
   const rwsAll = useMemo(() => {
-    if (!routeWx || drawer !== 'data') return null;
+    if (!routeWx || !dataOpen) return null;
     const m = new Map<string, RW>(Object.entries(routeWx.boats));
     if (hb && journey.length) { const vars = [...new Set(journey.flatMap((j) => Object.keys(j.weather ?? {})))]; m.set(hb.id, { t: journey.map((j) => Date.parse(j.ts_utc) / 1000), v: Object.fromEntries(vars.map((v) => [v, journey.map((j) => j.weather?.[v] ?? null)])) }); }
     return m;
-  }, [routeWx, drawer, hb, journey]);
+  }, [routeWx, dataOpen, hb, journey]);
   const infoId = hoverId ?? sel ?? hb?.id ?? null; // details shown: the boat under the pointer, else the master boat
   const wxRepId = wxOpen ? infoId : null;
-  useEffect(() => { if (((showRoute && sel && sel !== hb?.id) || (wxRepId && wxRepId !== hb?.id) || drawer === 'data') && !routeWx) api.routewx().then(setRouteWx).catch(() => {}); }, [showRoute, sel, hb, routeWx, wxRepId, drawer]);
+  useEffect(() => { if (((showRoute && sel && sel !== hb?.id) || (wxRepId && wxRepId !== hb?.id) || dataOpen) && !routeWx) api.routewx().then(setRouteWx).catch(() => {}); }, [showRoute, sel, hb, routeWx, wxRepId, dataOpen]);
   // The weather report for the chosen boat: Hummingbird from its per-report archive, every other boat from the hourly forecast-model grid at its position.
   const wxCur: Journey | undefined = useMemo(() => {
     if (!wxRepId) return undefined;
@@ -478,7 +483,7 @@ export default function App() {
   }, [dirArrows, layer, g, gd, scalar]);
 
   /* ---------- camera ---------- */
-  const fitFleet = () => mapRef.current?.fitBoats(fleetAt.map((b) => [b.lat, b.lon]), 6);
+  const fitFleet = () => mapRef.current?.fitBoats(fleetAt.filter((b) => !cvHide.has(b.id)).map((b) => [b.lat, b.lon]), 6);
   const goHb = () => { const b = fleetAt.find((x) => x.hb); if (b) mapRef.current?.flyTo(b.lat, b.lon, 5.5); };
   const fitRoute = () => { if (hb) mapRef.current?.fitBoats(hb.pts.map(([, la, lo]) => [la, lo]), 7); };
   const didFit = useRef(false);
@@ -489,8 +494,10 @@ export default function App() {
   const pickFix = (idx: number) => { const j = journey[idx]; if (!j) return; setPlaying(false); setT(Date.parse(j.ts_utc) / 1000); setSel(hb?.id ?? null); setDrawer('info'); };
   const jumpTo = (id: string) => {
     const b = fleetAt.find((x) => x.id === id), t = tracks.find((x) => x.id === id); setSel(id); if (!isShown(id)) setShown([...shownSet, id]);
-    if (t && id !== hb?.id) { const i = lastAtOrBefore(t.pts, tEff); mapRef.current?.fitBoats(t.pts.slice(0, i + 1).map(([, la, lo]) => [la, lo] as [number, number]), 7); }
-    else if (b) mapRef.current?.flyTo(b.lat, b.lon, 5);
+    if (!dataOpen) { // with the Data panel open the view stays put: the chosen boat just moves to the top
+      if (t && id !== hb?.id) { const i = lastAtOrBefore(t.pts, tEff); mapRef.current?.fitBoats(t.pts.slice(0, i + 1).map(([, la, lo]) => [la, lo] as [number, number]), 7); }
+      else if (b) mapRef.current?.flyTo(b.lat, b.lon, 5);
+    }
     setDrawer('info');
   };
 
@@ -513,7 +520,7 @@ export default function App() {
   const [favs, setFavs] = useState<string[] | null>(() => { try { const v = localStorage.getItem('favs1'); return v ? JSON.parse(v) : null; } catch { return null; } });
   const favSet = useMemo(() => new Set(favs ?? (hb ? [hb.id] : [])), [favs, hb]);
   const toggleFav = (id: string) => { const n = new Set(favSet); if (n.has(id)) n.delete(id); else n.add(id); const arr = [...n]; setFavs(arr); try { localStorage.setItem('favs1', JSON.stringify(arr)); } catch { /* ignore */ } };
-  const list = useMemo(() => fleetAt.filter((b) => b.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => (Number(favSet.has(b.id)) - Number(favSet.has(a.id))) || (a.hb ? -1 : b.hb ? 1 : a.name.localeCompare(b.name))), [fleetAt, search, favSet]);
+  const list = useMemo(() => fleetAt.filter((b) => (b.id === sel || !filteredOut.has(b.id)) && b.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => (Number(favSet.has(b.id)) - Number(favSet.has(a.id))) || (a.hb ? -1 : b.hb ? 1 : a.name.localeCompare(b.name))), [fleetAt, search, favSet, filteredOut, sel]);
 
   const latest = status?.latestFixUtc ? Date.parse(status.latestFixUtc) / 1000 : null;
   const stepS = gran * HOUR, offS = tzOff(nowS);
@@ -537,6 +544,17 @@ export default function App() {
     if (v === 'sat') { if (future) return; setShowScalar(false); setSatId(lastSat.current); }
     else { setSatId('off'); setShowScalar(v === 'model'); }
   };
+  /* While the Data panel is open the map is kept quiet: no satellite, model colours, values, flow, isobars or route weather. They can be switched back on, and come back as they were when the panel closes. */
+  const preData = useRef<{ sat: SatId; scalar: boolean; nums: boolean; wind: boolean; cur: boolean; iso: boolean; route: boolean } | null>(null);
+  useEffect(() => {
+    if (dataOpen && !preData.current) {
+      preData.current = { sat: satId, scalar: showScalar, nums: showNums, wind: windParts, cur: curParts, iso: isobars, route: showRoute };
+      setSatId('off'); setShowScalar(false); setShowNums(false); setWindParts(false); setCurParts(false); setIsobars(false); setShowRoute(false);
+    } else if (!dataOpen && preData.current) {
+      const v = preData.current; preData.current = null;
+      setSatId(v.sat); setShowScalar(v.scalar); setShowNums(v.nums); setWindParts(v.wind); setCurParts(v.cur); setIsobars(v.iso); setShowRoute(v.route);
+    }
+  }, [dataOpen]); // eslint-disable-line
   const [skipSplash, setSkipSplash] = useState(false);
   const pre = useSatPreload(satId, true);
   const firstLoad = useRef(true);
@@ -559,7 +577,7 @@ export default function App() {
   const label = isNow ? 'NOW' : tEff > nowS ? 'FORECAST' : 'REPLAY';
 
   return (
-    <div className={`app d-${drawer ?? 'none'} ${sbOpen ? '' : 'sb-closed'}`}>
+    <div className={`app d-${drawer ?? 'none'} ${dataOpen ? 'data-open' : ''} ${sbOpen ? '' : 'sb-closed'}`}>
       {splash && <div className="splash"><div className="sp-t">Atlantic Race Tracker</div><div className="sp-s">Loading satellite clouds…</div>
         <div className="sp-bar"><i style={{ width: `${Math.round((100 * pre.done) / pre.total)}%` }} /></div>
         <div className="sp-n">{pre.done} / {pre.total} pictures</div><button className="sp-skip" onClick={() => setSkipSplash(true)}>Skip</button></div>}
@@ -572,12 +590,12 @@ export default function App() {
       <header className="topbar">
         <button className={`iconbtn bsel ${sbOpen ? 'sb-open' : ''}`} onClick={() => (window.innerWidth < 900 ? setDrawer(drawer === 'fleet' ? null : 'fleet') : setSbOpen(!sbOpen))} aria-label="Boat Selector" title="Boat Selector">Boat Selector</button>
       </header>
-      <div className="statuschip tr" title={status ? `Last successful poll ${status.lastSuccessfulPollUtc ?? 'never'}` : ''}>
-        {err ? <span className="bad">⚠ {err}</span> : archived ? <>Archive · tracking ended {fmtDateL(endS!)}</> : latest ? <>Positions {fmtAgo(nowS - latest)}</> : 'Loading…'}
-      </div>
+      {(err || archived) && <div className="statuschip tr" title={status ? `Last successful poll ${status.lastSuccessfulPollUtc ?? 'never'}` : ''}>
+        {err ? <span className="bad">⚠ {err}</span> : <>Archive · tracking ended {fmtDateL(endS!)}</>}
+      </div>}
 
       <div className="rightcol">
-        <button className={`circ dbtn ${drawer === 'data' ? 'on' : ''}`} onClick={() => setDrawer(drawer === 'data' ? null : 'data')} aria-label="Data" title="Data gathered on the race">Data</button>
+        <button className={`circ dbtn ${dataOpen ? 'on' : ''}`} onClick={() => { if (!dataOpen && window.innerWidth < 900) setDrawer(null); setDataOpen(!dataOpen); }} aria-label="Data" title="Data gathered on the race">Data</button>
         <button className="circ" onClick={fitFleet} aria-label="Zoom to fleet" title="Zoom to fleet">⤢</button>
       </div>
       <div className="playcol">
@@ -596,18 +614,21 @@ export default function App() {
       </button>
 
       <aside className="sidebar">
-        <div className="sb-head"><button className="x sb-x" aria-label="Close Boat Selector" onClick={() => { setSbOpen(false); setDrawer(null); }}>✕</button><h1>Boat Selector</h1><div className="sub">ARC 2026 · Las Palmas → Rodney Bay</div></div>
+        <div className="sb-head"><button className="x sb-x" aria-label="Close Boat Selector" onClick={() => { setSbOpen(false); setDrawer((d) => (d === 'fleet' ? null : d)); }}>✕</button><h1>Boat Selector</h1><div className="sub">ARC 2026 · Las Palmas → Rodney Bay</div></div>
         <input className="search" placeholder={`Search ${fleetAt.length} boats…`} value={search} onChange={(e) => setSearch(e.target.value)} />
         <div className="opts">
           <label><input type="checkbox" checked={showFleetSel} onChange={(e) => setShowFleet(e.target.checked)} /> Show all boats</label>
-                  </div>
-        <div className="boats-head"><span className="c-tog" /><span className="c-star" /><span className="nm">Boat</span><span className="c-rep">Reports</span><span className="c-dist">Distance traveled</span><span className="c-last">Last report</span></div>
+          <label><input type="checkbox" checked={exclCV} onChange={(e) => setExclCV(e.target.checked)} /> Exclude boats via Cape Verde</label>
+          <label><input type="checkbox" checked={hideNA} onChange={(e) => setHideNA(e.target.checked)} /> Hide boats that didn't attempt</label>
+        </div>
+        <div className="boats-head"><span className="c-tog" /><span className="c-star" /><span className="nm">Boat</span><span className="c-route">Route group</span><span className="c-rep">Reports</span><span className="c-dist">Distance traveled</span><span className="c-last">Last report</span></div>
         <ul className="boats" onMouseLeave={() => setHoverId(null)}>
           {list.map((b) => (
             <li key={b.id} className={`${b.sel ? 'sel' : ''} ${b.hb ? 'hbrow' : ''}`} onClick={() => jumpTo(b.id)} onMouseEnter={() => { if (window.innerWidth >= 900) setHoverId(b.id); }}>
               <button role="switch" aria-checked={isShown(b.id)} aria-label={`Show ${b.name} on the map`} className={`tog ${isShown(b.id) ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); toggleShown(b.id); }}><i /></button>
               <button className={`star ${favSet.has(b.id) ? 'on' : ''}`} aria-label={favSet.has(b.id) ? `Remove ${b.name} from favourites` : `Add ${b.name} to favourites`} aria-pressed={favSet.has(b.id)} onClick={(e) => { e.stopPropagation(); toggleFav(b.id); }}>{favSet.has(b.id) ? '★' : '☆'}</button>
               <span className="nm">{b.name}</span>
+              <span className="c-route">{routeLabel(profiles.get(b.id), tEff) ?? '–'}</span>
               <span className="c-rep">{(b.i + 1).toLocaleString()}</span>
               <span className="c-dist">{nmFmt(cumNm.get(b.id)?.[b.i] ?? 0)} nm</span>
               <span className={`c-last ${b.stale ? 'bad' : ''}`}>{fmtAgo(tAge - b.t)}</span>
@@ -666,12 +687,12 @@ export default function App() {
         <WxPanel cur={wxCur} loading={!!wxRepId && wxRepId !== hb?.id && !routeWx} tEff={tEff} />
       </section>
 
-      <section className={`datap ${drawer === 'data' ? 'open' : ''}`}>
-        <DataTabs tracks={tracks} profiles={profiles} tEff={tEff} nowS={nowS} exclCV={exclCV} masterId={master} ticked={[...shownSet]} rws={rwsAll} reference={anaRef}
-          onPick={(id) => setSel(id)} onPlay={() => play(1)} playing={playing} onClose={() => setDrawer(null)}
+      <section className={`datap ${dataOpen ? 'open' : ''}`}>
+        <DataTabs tracks={dataTracks} profiles={profiles} tEff={tEff} nowS={nowS} masterId={master} rws={rwsAll}
+          onPick={(id) => setSel(id)} onClose={() => setDataOpen(false)}
           route={<AnalysisPanel hideHead tracks={tracks} profiles={profiles} reference={anaRef} masterId={master} tEff={tEff}
-          opts={{ shape: anaShape, avg: anaAvg, fast: anaFast, cv: exclCV }} setOpts={{ shape: setAnaShape, avg: setAnaAvg, fast: setAnaFast, cv: setExclCV }}
-          onClose={() => setDrawer(null)} />} />
+          opts={{ shape: anaShape, avg: anaAvg, fast: anaFast }} setOpts={{ shape: setAnaShape, avg: setAnaAvg, fast: setAnaFast }}
+          onClose={() => setDataOpen(false)} />} />
       </section>
 
       <footer className="timeline">
@@ -848,18 +869,17 @@ function DevBlock({ title, d }: { title: string; d: Deviation | null }) {
 }
 function AnalysisPanel({ hideHead, tracks, profiles, reference, masterId, tEff, opts, setOpts, onClose }: {
   hideHead?: boolean; tracks: Track[]; profiles: Map<string, Profile> | null; reference: Reference | null; masterId: string | null; tEff: number;
-  opts: { shape: boolean; avg: boolean; fast: boolean; cv: boolean }; setOpts: { shape(v: boolean): void; avg(v: boolean): void; fast(v: boolean): void; cv(v: boolean): void };
+  opts: { shape: boolean; avg: boolean; fast: boolean }; setOpts: { shape(v: boolean): void; avg(v: boolean): void; fast(v: boolean): void };
   onClose(): void;
 }) {
   const boat = tracks.find((t) => t.id === masterId), prof = masterId && profiles ? profiles.get(masterId) : undefined;
   const dAvg = reference && prof ? deviation(prof, tEff, reference.avgC, reference.avgT) : null;
   const dFast = reference && prof ? deviation(prof, tEff, reference.fastest.c, reference.fastest.t) : null;
-  const cvAll = profiles ? tracks.filter((t) => profiles.get(t.id)?.viaCV).length : 0, cvFin = profiles ? tracks.filter((t) => { const p = profiles.get(t.id); return p?.viaCV && p.finishT != null && p.finishT <= tEff; }).length : 0;
-  const avgDur = reference && profiles ? reference.finishers.reduce((a, id) => { const p = profiles.get(id)!; return a + (p.finishT! - p.startT); }, 0) / reference.finishers.length : 0;
+  const avgDur = reference && profiles && reference.finishers.length ? reference.finishers.reduce((a, id) => { const p = profiles.get(id)!; return a + (p.finishT! - p.startT); }, 0) / reference.finishers.length : 0;
   // chart: cross-track (nm, + north) against progress along the course
   const W = 360, H = 150, pad = 8;
   const bc = prof ? prof.c.map((v, j) => (v != null && prof.t[j] != null && prof.t[j]! <= tEff ? v : null)) : [];
-  const all: number[] = reference ? [...reference.minC, ...reference.maxC, ...bc.filter((v): v is number => v != null)] : [];
+  const all: number[] = reference ? [...reference.minC, ...reference.maxC, ...bc].filter((v): v is number => v != null) : [];
   const ext = Math.max(20, ...all.map((v) => Math.abs(v))) * 1.1;
   const X = (j: number) => pad + (1 - j / (GRID - 1)) * (W - 2 * pad), // east (Las Palmas) on the right, west (Rodney Bay) on the left, like the map
      Y = (v: number) => H / 2 - (v / ext) * (H / 2 - pad);
@@ -867,32 +887,34 @@ function AnalysisPanel({ hideHead, tracks, profiles, reference, masterId, tEff, 
   return (
     <>
       {!hideHead && <div className="info-h"><div className="bn">Route analysis</div><button className="x" onClick={onClose} aria-label="Close">✕</button></div>}
-      <div className="note">Compares every boat with the boats that have finished (within {FINISH_RADIUS_NM} nm of Rodney Bay) by the time on the timeline. Move the timeline and the average changes as more boats arrive.</div>
+      <div className="note">{reference?.partial ? 'Nobody has finished by this time, so the purple area covers every boat so far and the green line is the average of the three furthest along.' : `Compares every boat with the boats that have finished (within ${FINISH_RADIUS_NM} nm of Rodney Bay) by the time on the timeline. Move the timeline and the average changes as more boats arrive.`}</div>
       <div className="anaopts">
         <label><input type="checkbox" checked={opts.shape} onChange={(e) => setOpts.shape(e.target.checked)} /> Spread of the fleet</label>
         <label><input type="checkbox" checked={opts.avg} onChange={(e) => setOpts.avg(e.target.checked)} /> Average path</label>
         <label><input type="checkbox" checked={opts.fast} onChange={(e) => setOpts.fast(e.target.checked)} /> Fastest path</label>
-        <label><input type="checkbox" checked={opts.cv} onChange={(e) => setOpts.cv(e.target.checked)} /> Leave out boats via Cape Verde <span style={{ opacity: 0.6 }}>({cvAll} boat{cvAll === 1 ? '' : 's'}, {cvFin} finished)</span></label>
       </div>
-      {!profiles ? <div className="note">Working…</div> : !reference ? <div className="note">No boat has finished by this time. Move the timeline forward to see the reference build up.</div> : (
+      {!profiles ? <div className="note">Working…</div> : !reference ? <div className="note">No boat has reported by this time. Move the timeline forward.</div> : (
         <>
           <table className="kv"><tbody>
-            <tr><td>Reference</td><td>{reference.finishers.length} finisher{reference.finishers.length === 1 ? '' : 's'}{reference.excludedCV.length ? ` (${reference.excludedCV.length} via Cape Verde left out)` : ''}</td></tr>
-            <tr><td>Fastest</td><td>{reference.fastest.name} · {fmtDur(reference.fastest.durationS)}</td></tr>
-            <tr><td>Average time</td><td>{fmtDur(avgDur)}</td></tr>
+            {reference.partial
+              ? <><tr><td>Reference</td><td>No finishers yet · all {reference.partial.boats} boat{reference.partial.boats === 1 ? '' : 's'} so far</td></tr>
+                <tr><td>Fastest</td><td>Average of {reference.partial.leaderNames.join(', ')}</td></tr></>
+              : <><tr><td>Reference</td><td>{reference.finishers.length} finisher{reference.finishers.length === 1 ? '' : 's'}{reference.excludedCV.length ? ` (${reference.excludedCV.length} via Cape Verde left out)` : ''}</td></tr>
+                <tr><td>Fastest</td><td>{reference.fastest.name} · {fmtDur(reference.fastest.durationS)}</td></tr>
+                <tr><td>Average time</td><td>{fmtDur(avgDur)}</td></tr></>}
           </tbody></table>
           {boat && (
             <>
               <div className="wx-h" style={{ marginTop: 10 }}>{boat.name}</div>
               <svg className="anachart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Cross-track position against progress">
-                <path d={`${reference.maxC.map((v, j) => `${j ? 'L' : 'M'}${X(j).toFixed(1)},${Y(v).toFixed(1)}`).join('')}${[...reference.minC].map((v, j) => [v, j] as const).reverse().map(([v, j]) => `L${X(j).toFixed(1)},${Y(v).toFixed(1)}`).join('')}Z`} fill="rgba(154,134,255,.25)" />
+                <path d={(() => { const ix = reference.maxC.map((_, j) => j).filter((j) => reference.maxC[j] != null && reference.minC[j] != null); return ix.length < 2 ? '' : `${ix.map((j, k) => `${k ? 'L' : 'M'}${X(j).toFixed(1)},${Y(reference.maxC[j]!).toFixed(1)}`).join('')}${[...ix].reverse().map((j) => `L${X(j).toFixed(1)},${Y(reference.minC[j]!).toFixed(1)}`).join('')}Z`; })()} fill="rgba(154,134,255,.25)" />
                 <line x1={pad} x2={W - pad} y1={H / 2} y2={H / 2} stroke="rgba(255,255,255,.15)" />
                 <path d={line(reference.fastest.c)} fill="none" stroke="#4ade80" strokeWidth="1.5" />
                 <path d={line(reference.avgC)} fill="none" stroke="#fff" strokeWidth="1.5" strokeDasharray="4 3" />
                 <path d={line(bc)} fill="none" stroke="#ffb300" strokeWidth="2" />
                 <text x={W - pad - 2} y={12} textAnchor="end" className="ct">north</text><text x={W - pad - 2} y={H - 4} textAnchor="end" className="ct">south</text><text x={pad + 2} y={H / 2 - 4} className="ct">← Rodney Bay</text><text x={W - pad - 2} y={H / 2 - 4} textAnchor="end" className="ct">Las Palmas</text>
               </svg>
-              <div className="chartkey"><span style={{ color: '#ffb300' }}>━ {boat.name}</span><span>┅ average</span><span style={{ color: '#4ade80' }}>━ fastest</span></div>
+              <div className="chartkey"><span style={{ color: '#ffb300' }}>━ {boat.name}</span><span>┅ average</span><span style={{ color: '#4ade80' }}>━ {reference.partial ? 'leaders (top 3)' : 'fastest'}</span></div>
               <DevBlock title="Against the average path" d={dAvg} />
               <DevBlock title="Against the fastest path" d={dFast} />
             </>

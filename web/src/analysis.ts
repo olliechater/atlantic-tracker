@@ -27,12 +27,17 @@ const dist = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0
 export interface Profile {
   c: (number | null)[]; t: (number | null)[]; // cross-track and time at each progress sample (first time the boat reached it)
   finishT: number | null; viaCV: boolean; startT: number;
+  maxS: number; // furthest progress along the course the boat ever reached (0 = never left the start, 1 = at the finish)
 }
+/** A boat that never got this far along the course (e.g. it turned for Portugal) is counted as not having attempted the crossing. */
+export const ATTEMPT_S = 0.05;
+export const attempted = (p: Profile | undefined) => !p || p.maxS >= ATTEMPT_S;
 /** Resample one boat's track onto the common progress grid. */
 export function profileOf(pts: Fix[]): Profile {
   const c: (number | null)[] = new Array(GRID).fill(null), t: (number | null)[] = new Array(GRID).fill(null);
   const fr = pts.map((p) => ({ ...frame(p[1], p[2]), t: p[0], xy: toNm(p[1], p[2]) }));
   let maxS = -Infinity, j = 0, finishT: number | null = null, viaCV = false;
+  const reach = fr.reduce((m, f) => Math.max(m, f.s), 0);
   const cv = CAPE_VERDE.map((p) => toNm(p[0], p[1]));
   for (let k = 0; k < fr.length; k++) {
     if (!viaCV) for (const q of cv) if (dist(fr[k].xy, q) <= CV_RADIUS_NM) { viaCV = true; break; }
@@ -58,21 +63,23 @@ export function profileOf(pts: Fix[]): Profile {
     } else { maxS = fr[0].s; if (fr[0].s <= 0) { c[0] = fr[0].c; t[0] = fr[0].t; j = 1; } }
     if (finishT != null && j >= GRID) break;
   }
-  return { c, t, finishT, viaCV, startT: pts.length ? pts[0][0] : 0 };
+  return { c, t, finishT, viaCV, startT: pts.length ? pts[0][0] : 0, maxS: reach };
 }
 
 export interface Reference {
   finishers: string[]; excludedCV: string[];
-  avgC: number[]; minC: number[]; maxC: number[]; avgT: number[];
+  avgC: (number | null)[]; minC: (number | null)[]; maxC: (number | null)[]; avgT: (number | null)[];
   fastest: { id: string; name: string; c: (number | null)[]; t: (number | null)[]; durationS: number };
+  /** Set while nobody has finished: the reference is built from every boat on the water, and "fastest" is the average of the three furthest along. */
+  partial?: { boats: number; leaders: string[]; leaderNames: string[] };
 }
 const smooth = (a: number[], w = 3) => a.map((_, i) => { let s = 0, n = 0; for (let k = i - w; k <= i + w; k++) if (k >= 0 && k < a.length) { s += a[k]; n++; } return s / n; });
 
 /** Average / spread / fastest of everyone who has finished by `tNow` (optionally leaving out boats that went via Cape Verde). */
-export function referenceAt(tracks: TrackLite[], profiles: Map<string, Profile>, tNow: number, excludeCV: boolean): Reference | null {
+export function referenceAt(tracks: TrackLite[], profiles: Map<string, Profile>, tNow: number, excludeCV: boolean, skip?: Set<string>): Reference | null {
   const fin: { id: string; name: string; p: Profile }[] = []; const excludedCV: string[] = [];
   for (const t of tracks) {
-    const p = profiles.get(t.id); if (!p || p.finishT == null || p.finishT > tNow) continue;
+    const p = profiles.get(t.id); if (!p || skip?.has(t.id) || p.finishT == null || p.finishT > tNow) continue;
     if (excludeCV && p.viaCV) { excludedCV.push(t.id); continue; }
     if (p.c[0] == null || p.c[GRID - 1] == null) continue;
     fin.push({ id: t.id, name: t.name, p });
@@ -89,15 +96,45 @@ export function referenceAt(tracks: TrackLite[], profiles: Map<string, Profile>,
     fastest: { id: best.id, name: best.name, c: best.p.c, t: best.p.t, durationS: best.p.finishT! - best.p.startT } };
 }
 
+/** Before anyone has finished: bounding area of every boat so far, the average of all of them, and the average path of the three boats furthest along. */
+export function partialReferenceAt(tracks: TrackLite[], profiles: Map<string, Profile>, tNow: number, skip?: Set<string>): Reference | null {
+  const reached = (p: Profile, j: number) => p.c[j] != null && p.t[j] != null && p.t[j]! <= tNow;
+  const boats: { id: string; name: string; p: Profile; top: number }[] = [];
+  for (const t of tracks) {
+    const p = profiles.get(t.id); if (!p || skip?.has(t.id)) continue;
+    let top = -1; for (let j = 0; j < GRID; j++) if (reached(p, j)) top = j;
+    if (top >= 1) boats.push({ id: t.id, name: t.name, p, top });
+  }
+  if (!boats.length) return null;
+  const leaders = [...boats].sort((a, b) => b.top - a.top || a.p.t[a.top]! - b.p.t[b.top]!).slice(0, 3);
+  const avgC: (number | null)[] = [], minC: (number | null)[] = [], maxC: (number | null)[] = [], avgT: (number | null)[] = [], fc: (number | null)[] = [], ft: (number | null)[] = [];
+  for (let j = 0; j < GRID; j++) {
+    let s = 0, n = 0, lo = Infinity, hi = -Infinity, st = 0;
+    for (const b of boats) if (reached(b.p, j)) { const v = b.p.c[j]!; s += v; n++; st += b.p.t[j]!; if (v < lo) lo = v; if (v > hi) hi = v; }
+    avgC.push(n ? s / n : null); minC.push(n ? lo : null); maxC.push(n ? hi : null); avgT.push(n ? st / n : null);
+    let ls = 0, ln = 0, lt = 0; for (const b of leaders) if (reached(b.p, j)) { ls += b.p.c[j]!; lt += b.p.t[j]!; ln++; }
+    fc.push(ln ? ls / ln : null); ft.push(ln ? lt / ln : null);
+  }
+  const sm = (a: (number | null)[], w = 3) => a.map((v, i) => { if (v == null) return null; let s = 0, n = 0; for (let k = i - w; k <= i + w; k++) if (k >= 0 && k < a.length && a[k] != null) { s += a[k]!; n++; } return s / n; });
+  return { finishers: [], excludedCV: [], avgC: sm(avgC), minC: sm(minC), maxC: sm(maxC), avgT,
+    fastest: { id: leaders[0].id, name: `Average of the ${leaders.length === 1 ? 'leading boat' : `${leaders.length} leading boats`}`, c: sm(fc), t: ft, durationS: 0 },
+    partial: { boats: boats.length, leaders: leaders.map((l) => l.id), leaderNames: leaders.map((l) => l.name) } };
+}
+
 const lonlat = (s: number, c: number): [number, number] => { const x = s * COURSE_NM * U[0] + c * N[0], y = s * COURSE_NM * U[1] + c * N[1]; const [la, lo] = fromNm(x, y); return [lo, la]; };
 export const pathLonLat = (c: (number | null)[]): [number, number][] => { const o: [number, number][] = []; c.forEach((v, j) => { if (v != null) o.push(lonlat(j / (GRID - 1), v)); }); return o; };
-/** Nested bands from the average out to the edge of the fleet, drawn translucent so the middle reads strongest. */
-export function shapeBands(r: Reference, bands = 8): { f: number; ring: [number, number][] }[] {
-  const out: { f: number; ring: [number, number][] }[] = [];
-  for (let b = bands; b >= 1; b--) {
-    const f = b / bands, up: [number, number][] = [], dn: [number, number][] = [];
-    for (let j = 0; j < GRID; j++) { const s = j / (GRID - 1); up.push(lonlat(s, r.avgC[j] + f * (r.maxC[j] - r.avgC[j]))); dn.push(lonlat(s, r.avgC[j] - f * (r.avgC[j] - r.minC[j]))); }
-    out.push({ f, ring: [...up, ...dn.reverse(), up[0]] });
+/** Nested bands from the average out to the edge of the fleet, drawn translucent so the middle reads strongest. Before anyone finishes it is one plain bounding area instead. */
+export function shapeBands(r: Reference, bands = 8): { f: number; ring: [number, number][]; box?: boolean }[] {
+  const out: { f: number; ring: [number, number][]; box?: boolean }[] = [];
+  const one = r.partial ? [1] : Array.from({ length: bands }, (_, k) => (bands - k) / bands);
+  for (const f of one) {
+    const up: [number, number][] = [], dn: [number, number][] = [];
+    for (let j = 0; j < GRID; j++) {
+      const a = r.avgC[j], hi = r.maxC[j], lo = r.minC[j]; if (a == null || hi == null || lo == null) continue;
+      const s = j / (GRID - 1); up.push(lonlat(s, a + f * (hi - a))); dn.push(lonlat(s, a - f * (a - lo)));
+    }
+    if (up.length < 2) continue;
+    out.push({ f, ring: [...up, ...dn.reverse(), up[0]], ...(r.partial ? { box: true } : {}) });
   }
   return out;
 }

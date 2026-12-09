@@ -126,10 +126,10 @@ export function spreadSeries(tracks: TrackLite[], profiles: Map<string, Profile>
 }
 
 // ---- weather
-export const wxAt = (rw: RW | undefined, v: string, t: number): number | null => {
+export const wxAt = (rw: RW | undefined, v: string, t: number, maxGap = 7200): number | null => {
   if (!rw) return null; let lo = 0, hi = rw.t.length - 1, k = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (rw.t[m] <= t) { k = m; lo = m + 1; } else hi = m - 1; }
-  if (k < 0 || t - rw.t[k] > 7200) return null; return rw.v[v]?.[k] ?? null;
+  if (k < 0 || t - rw.t[k] > maxGap) return null; return rw.v[v]?.[k] ?? null;
 };
 const angDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 export interface Exposure { hours: number; wind: number; calmPct: number; strongPct: number; wave: number; current: number; helpCurrent: number }
@@ -179,4 +179,18 @@ export function segmentWeather(rw: RW | undefined, tAt: (number | null)[], v: st
     for (let j = j0; j <= j1; j++) { const t = tAt[j]; if (t == null) continue; const x = wxAt(rw, v, t); if (x != null) xs.push(x); }
     return xs.length ? mean(xs) : null;
   });
+}
+
+// ---- boat selector: route group label
+export const GROUP_LABEL: Record<Group, string> = { north: 'Northern', direct: 'Central', south: 'Southern' };
+/** "Northern", "Central", "Southern", with " (via Cape Verde)" for a boat that passed Cape Verde; null until the boat is far enough along to be grouped. */
+export function routeLabel(p: Profile | undefined, t: number): string | null {
+  if (!p) return null; const r = routeGroup(p, t); if (!r) return null;
+  return GROUP_LABEL[r.group] + (p.viaCV ? ' (via Cape Verde)' : '');
+}
+
+// ---- speed: average over everything sailed up to t
+export function avgSpeed(pts: Fix[], t: number): number | null {
+  const L = legs(pts.filter((p) => p[0] <= t)); if (!L.length) return null;
+  const secs = L[L.length - 1].t - L[0].t0; return secs > 0 ? L.reduce((s, l) => s + l.nm, 0) / (secs / 3600) : null;
 }
