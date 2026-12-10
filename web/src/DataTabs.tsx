@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import type { Track } from './api';
 import type { Profile } from './analysis';
 import { LAYERS } from './colors';
-import { avgSpeed, dailyRuns, eligible, exposure, extremeLegs, fullDays, leaderboard, legs, mean, median, rankSeries, speedBins, wxAt, type RW, DAY } from './analytics';
+import { avgSpeed, dailyRuns, eligible, exposure, extremeLegs, fullDays, leaderboard, legs, mean, median, rankSeries, speedBins, wxAt, wxSamples, wxSum, wxHours, wxAvg, wxMax, wxMin, wxHoursAbove, type WxSample, type RW, DAY } from './analytics';
 
 const SEL = '#ffb300', BEST = '#4ade80', WORST = '#f87171', MID = '#9aa7b4', BOX = 'rgba(79,195,247,.24)';
 const fmtD = (t: number) => new Date(t * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
@@ -54,11 +54,34 @@ function FillChart({ render }: { render: (w: number, h: number) => ReactNode }) 
   return <div ref={wrap} style={{ minHeight: 220 }}>{render(size.w, size.h)}</div>;
 }
 const Key = ({ items }: { items: { label: string; color: string; dash?: boolean; box?: boolean }[] }) => <div className="chartkey" style={{ flexWrap: 'wrap' }}>{items.map((i) => <span key={i.label} style={{ color: i.color }}>{i.box ? '▇' : i.dash ? '┅' : '━'} {i.label}</span>)}</div>;
-function RangeTbl({ vals, names, sel, fmt }: { vals: Map<string, number>; names: Map<string, string>; sel: string | null; fmt: (n: number) => string }) {
-  const a = [...vals].filter(([, v]) => Number.isFinite(v)).sort((x, y) => y[1] - x[1]); if (!a.length) return null;
-  const hi = a[0], lo = a[a.length - 1], me = sel ? vals.get(sel) : undefined;
-  const c = (id: string | undefined, v: number | undefined) => <><span style={{ opacity: 0.65, fontSize: 10.5 }}>{id ? names.get(id) : '–'}</span><br />{v != null ? fmt(v) : '–'}</>;
-  return <table className="kv tight rtab"><thead><tr><th>Highest</th><th>Selected</th><th>Fleet median</th><th>Lowest</th></tr></thead><tbody><tr><td>{c(hi[0], hi[1])}</td><td>{c(sel ?? undefined, me)}</td><td><span style={{ opacity: 0.65, fontSize: 10.5 }}>{a.length} boats</span><br />{fmt(median(a.map((x) => x[1])))}</td><td>{c(lo[0], lo[1])}</td></tr></tbody></table>;
+function RangeTbl({ rows, names, sel }: { rows: { label: string; vals: Map<string, number>; fmt: (n: number) => string }[]; names: Map<string, string>; sel: string | null }) {
+  const sub = (t: string) => <span style={{ opacity: 0.65, fontSize: 10.5 }}>{t}</span>;
+  const body = rows.map((r) => {
+    const a = [...r.vals].filter(([, v]) => Number.isFinite(v)).sort((x, y) => y[1] - x[1]); if (!a.length) return null;
+    const hi = a[0], lo = a[a.length - 1], me = sel ? r.vals.get(sel) : undefined;
+    const c = (id: string | undefined, v: number | undefined) => <>{sub(id ? names.get(id) ?? '–' : '–')}<br />{v != null && Number.isFinite(v) ? r.fmt(v) : '–'}</>;
+    return <tr key={r.label}><td>{r.label}</td><td>{c(hi[0], hi[1])}</td><td>{c(sel ?? undefined, me)}</td><td>{sub(`${a.length} boats`)}<br />{r.fmt(median(a.map((x) => x[1])))}</td><td>{c(lo[0], lo[1])}</td></tr>;
+  }).filter(Boolean);
+  if (!body.length) return null;
+  return <table className="kv tight rtab"><thead><tr><th></th><th>Highest</th><th>Selected</th><th>Fleet median</th><th>Lowest</th></tr></thead><tbody>{body}</tbody></table>;
+}
+type StatRow = { label: string; fn: (s: WxSample[]) => number; fmt: (n: number) => string };
+/** What to measure for each weather layer over a boat's whole journey so far: totals, averages, peaks and time above a threshold, not just a single reading. */
+function statRows(layer: { v: string; unit: string; decimals: number }): StatRow[] {
+  const d = (n: number) => (x: number) => `${x.toFixed(n)}${layer.unit === '%' ? '%' : ' ' + layer.unit}`, hrs = (x: number) => `${Math.round(x)} h`;
+  switch (layer.v) {
+    case 'precip_mm': return [{ label: 'Total rain fallen on the boat', fn: wxSum, fmt: (x) => `${x.toFixed(x < 10 ? 1 : 0)} mm` }, { label: 'Hours of rain (0.1 mm/h or more)', fn: (s) => wxHoursAbove(s, 0.1), fmt: hrs }, { label: 'Heaviest rain rate', fn: wxMax, fmt: d(1) }];
+    case 'wind_speed_kn': return [{ label: 'Average', fn: wxAvg, fmt: d(1) }, { label: 'Hours above 25 kn', fn: (s) => wxHoursAbove(s, 25), fmt: hrs }, { label: 'Hours under 8 kn', fn: (s) => wxHours(s) - wxHoursAbove(s, 8), fmt: hrs }, { label: 'Peak', fn: wxMax, fmt: d(0) }];
+    case 'wind_gust_kn': return [{ label: 'Strongest gust', fn: wxMax, fmt: d(0) }, { label: 'Average', fn: wxAvg, fmt: d(1) }, { label: 'Hours above 35 kn', fn: (s) => wxHoursAbove(s, 35), fmt: hrs }];
+    case 'wave_height_m': return [{ label: 'Average', fn: wxAvg, fmt: d(1) }, { label: 'Biggest', fn: wxMax, fmt: d(1) }, { label: 'Hours above 3 m', fn: (s) => wxHoursAbove(s, 3), fmt: hrs }];
+    case 'swell_height_m': return [{ label: 'Average', fn: wxAvg, fmt: d(1) }, { label: 'Biggest', fn: wxMax, fmt: d(1) }, { label: 'Hours above 3 m', fn: (s) => wxHoursAbove(s, 3), fmt: hrs }];
+    case 'precip_prob_pct': return [{ label: 'Average', fn: wxAvg, fmt: d(0) }, { label: 'Hours above 50%', fn: (s) => wxHoursAbove(s, 50), fmt: hrs }];
+    case 'cape_jkg': return [{ label: 'Average', fn: wxAvg, fmt: d(0) }, { label: 'Peak', fn: wxMax, fmt: d(0) }, { label: 'Hours above 60%', fn: (s) => wxHoursAbove(s, 60), fmt: hrs }];
+    case 'cloud_pct': return [{ label: 'Average', fn: wxAvg, fmt: d(0) }, { label: 'Hours above 80%', fn: (s) => wxHoursAbove(s, 80), fmt: hrs }];
+    case 'pressure_hpa': return [{ label: 'Average', fn: wxAvg, fmt: d(0) }, { label: 'Lowest reading', fn: wxMin, fmt: d(0) }, { label: 'Highest reading', fn: wxMax, fmt: d(0) }];
+    case 'sst_c': case 'air_temp_c': return [{ label: 'Average', fn: wxAvg, fmt: d(1) }, { label: 'Coolest', fn: wxMin, fmt: d(1) }, { label: 'Warmest', fn: wxMax, fmt: d(1) }];
+    default: return [{ label: 'Average', fn: wxAvg, fmt: d(layer.decimals) }, { label: 'Peak', fn: wxMax, fmt: d(layer.decimals) }];
+  }
 }
 function Tbl({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
   return <table className="kv tight"><thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead><tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table>;
@@ -104,14 +127,17 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
     });
     return { xs, charts: out.filter((c) => c.has) };
   }, [tab, rws, el, tStart, tEnd, selId, profiles]);
-  // Each boat's value at the timeline time, for the highest / selected / median / lowest tables under the charts.
+  // For every layer and every boat, the weather it has met on its journey up to the timeline time (frozen at its finish): totals, averages, peaks, time above a threshold.
   const wxNow = useMemo(() => {
     if (!wx || !rws) return null;
-    const m = new Map<string, Map<string, number>>();
+    const m = new Map<string, { label: string; vals: Map<string, number>; fmt: (n: number) => string }[]>();
     for (const { layer } of wx.charts) {
-      const v = new Map<string, number>();
-      for (const b of el) { if (tq < b.pts[0][0] || tq > b.pts[b.pts.length - 1][0]) continue; const x = wxAt(rws.get(b.id), layer.v, Math.min(tq, profiles?.get(b.id)?.finishT ?? Infinity), WX_STEP * 2); if (x != null) v.set(b.id, layer.xf ? layer.xf(x) : x); }
-      m.set(layer.id, v);
+      const rows = statRows(layer).map((r) => ({ label: r.label, fmt: r.fmt, vals: new Map<string, number>(), fn: r.fn }));
+      for (const b of el) {
+        const t1 = Math.min(tq, b.pts[b.pts.length - 1][0], profiles?.get(b.id)?.finishT ?? Infinity), smp = wxSamples(rws.get(b.id), layer.v, b.pts[0][0], t1, layer.xf);
+        if (smp.length < 3) continue; for (const r of rows) { const x = r.fn(smp); if (Number.isFinite(x)) r.vals.set(b.id, x); }
+      }
+      m.set(layer.id, rows.map(({ label, vals, fmt }) => ({ label, vals, fmt })));
     }
     return m;
   }, [wx, rws, el, tq, profiles]);
@@ -171,14 +197,14 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
       if (!wx) return <div className="note">Nothing to plot yet.</div>;
       const sb = selId ? tracks.find((t) => t.id === selId) : null, ex = sb ? exposure(sb.pts, rws.get(sb.id), tq) : null;
       return <>
-        <div className="note">Forecast-model values at each boat’s position, not measured on the boat. The whole race is shown; the dashed vertical line is the timeline.</div>
+        <div className="note">Forecast-model values at each boat’s position, not measured on the boat. Charts show the whole race, with the dashed line at the timeline. The tables under each chart cover each boat’s journey up to the timeline (or its finish).</div>
         <Key items={[{ label: 'Lowest to highest of any boat', color: 'rgba(79,195,247,.9)', box: true }, { label: 'Fleet average', color: MID, dash: true }, ...(selId ? [{ label: `Selected boat · ${selName}`, color: SEL }] : [])]} />{noSel}
         {wx.charts.map(({ layer, lo, hi, avg, sel }) => (
           <div key={layer.id}>
             <div className="wx-h" style={{ marginTop: 12, fontSize: 13 }}>{layer.label.includes(layer.unit) ? layer.label : `${layer.label} (${layer.unit})`}</div>
             <Chart xs={wx.xs} h={120} xFmt={fmtDay} yFmt={(v) => v.toFixed(layer.decimals)} now={tEff} band={{ lo, hi, color: BOX }}
               series={[{ id: 'avg', label: 'Fleet average', color: MID, y: avg, w: 1.6, dash: '4 3' }, ...(selId ? [{ id: 'sel', label: 'Selected', color: SEL, y: sel, w: 2.2 }] : [])]} />
-            {wxNow?.get(layer.id) && <RangeTbl vals={wxNow.get(layer.id)!} names={names} sel={selId} fmt={(n) => `${n.toFixed(layer.decimals)} ${layer.unit}`} />}
+            {wxNow?.get(layer.id) && <RangeTbl rows={wxNow.get(layer.id)!} names={names} sel={selId} />}
           </div>))}
         {sb && ex && <>
           <div className="wx-h" style={{ marginTop: 14 }}>{sb.name} · conditions sailed through</div>

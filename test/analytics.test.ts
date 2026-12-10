@@ -61,3 +61,11 @@ test('route label: group name, with "(via Cape Verde)" for boats that passed it'
   assert.equal(routeLabel(mk(true, -100), 1e9), 'Southern (via Cape Verde)'); assert.equal(routeLabel(mk(true, 0), 1e9), 'Central (via Cape Verde)');
   assert.equal(routeLabel(undefined, 1e9), null);
 });
+
+test('weather journey stats: rain is added up over hours, time above a threshold', async () => {
+  const { wxSamples, wxSum, wxAvg, wxMax, wxHoursAbove } = await import('../web/src/analytics.ts');
+  const t: number[] = [], r: number[] = []; for (let h = 0; h < 10; h++) { t.push(h * 3600); r.push(h < 5 ? 2 : 0); }
+  const s = wxSamples({ t, v: { precip_mm: r } }, 'precip_mm', 0, 9 * 3600);
+  assert.equal(Math.round(wxSum(s)), 10); assert.equal(wxMax(s), 2); assert.equal(wxHoursAbove(s, 1), 5); assert.ok(Math.abs(wxAvg(s) - 10 / 9) < 0.01);
+  assert.deepEqual(wxSamples({ t, v: { precip_mm: r } }, 'nope', 0, 9 * 3600), []);
+});

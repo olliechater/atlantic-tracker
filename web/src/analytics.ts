@@ -131,6 +131,22 @@ export const wxAt = (rw: RW | undefined, v: string, t: number, maxGap = 7200): n
   while (lo <= hi) { const m = (lo + hi) >> 1; if (rw.t[m] <= t) { k = m; lo = m + 1; } else hi = m - 1; }
   if (k < 0 || t - rw.t[k] > maxGap) return null; return rw.v[v]?.[k] ?? null;
 };
+/** One boat's model values at its own position between t0 and t1, each with the hours it stands for (so rain can be added up). */
+export interface WxSample { v: number; w: number }
+export function wxSamples(rw: RW | undefined, v: string, t0: number, t1: number, xf?: (n: number) => number): WxSample[] {
+  const a = rw?.v[v]; if (!rw || !a) return []; const o: WxSample[] = [];
+  for (let i = 0; i < rw.t.length; i++) {
+    const t = rw.t[i]; if (t < t0) continue; if (t > t1) break; const x = a[i]; if (x == null) continue;
+    const next = i + 1 < rw.t.length ? Math.min(rw.t[i + 1], t1) : t1; o.push({ v: xf ? xf(x) : x, w: Math.min(Math.max((next - t) / 3600, 0), 6) });
+  }
+  return o;
+}
+export const wxSum = (s: WxSample[]) => s.reduce((a, x) => a + x.v * x.w, 0);
+export const wxHours = (s: WxSample[]) => s.reduce((a, x) => a + x.w, 0);
+export const wxAvg = (s: WxSample[]) => { const h = wxHours(s); return h > 0 ? wxSum(s) / h : NaN; };
+export const wxMax = (s: WxSample[]) => (s.length ? Math.max(...s.map((x) => x.v)) : NaN);
+export const wxMin = (s: WxSample[]) => (s.length ? Math.min(...s.map((x) => x.v)) : NaN);
+export const wxHoursAbove = (s: WxSample[], th: number) => s.reduce((a, x) => a + (x.v >= th ? x.w : 0), 0);
 const angDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 export interface Exposure { hours: number; wind: number; calmPct: number; strongPct: number; wave: number; current: number; helpCurrent: number }
 /** Weather the boat actually sailed through (model values at its position), over legs ending by t. */
