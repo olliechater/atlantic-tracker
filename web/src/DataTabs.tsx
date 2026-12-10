@@ -54,11 +54,17 @@ function FillChart({ render }: { render: (w: number, h: number) => ReactNode }) 
   return <div ref={wrap} style={{ minHeight: 220 }}>{render(size.w, size.h)}</div>;
 }
 const Key = ({ items }: { items: { label: string; color: string; dash?: boolean; box?: boolean }[] }) => <div className="chartkey" style={{ flexWrap: 'wrap' }}>{items.map((i) => <span key={i.label} style={{ color: i.color }}>{i.box ? '▇' : i.dash ? '┅' : '━'} {i.label}</span>)}</div>;
+function RangeTbl({ vals, names, sel, fmt }: { vals: Map<string, number>; names: Map<string, string>; sel: string | null; fmt: (n: number) => string }) {
+  const a = [...vals].filter(([, v]) => Number.isFinite(v)).sort((x, y) => y[1] - x[1]); if (!a.length) return null;
+  const hi = a[0], lo = a[a.length - 1], me = sel ? vals.get(sel) : undefined;
+  const c = (id: string | undefined, v: number | undefined) => <><span style={{ opacity: 0.65, fontSize: 10.5 }}>{id ? names.get(id) : '–'}</span><br />{v != null ? fmt(v) : '–'}</>;
+  return <table className="kv tight rtab"><thead><tr><th>Highest</th><th>Selected</th><th>Fleet median</th><th>Lowest</th></tr></thead><tbody><tr><td>{c(hi[0], hi[1])}</td><td>{c(sel ?? undefined, me)}</td><td><span style={{ opacity: 0.65, fontSize: 10.5 }}>{a.length} boats</span><br />{fmt(median(a.map((x) => x[1])))}</td><td>{c(lo[0], lo[1])}</td></tr></tbody></table>;
+}
 function Tbl({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
   return <table className="kv tight"><thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead><tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table>;
 }
 
-const TABS = ['Route', 'Speed', 'Distance', 'Leaderboard', 'Weather'] as const;
+const TABS = ['Route', 'Speed', 'Distance', 'Weather'] as const;
 type Tab = (typeof TABS)[number];
 const WX_STEP = 3 * 3600;
 
@@ -81,7 +87,6 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
   // ---- per-tab data
   const speed = useMemo(() => (tab === 'Speed' && el.length ? speedBins(el, tStart, tEnd) : null), [tab, el, tStart, tEnd]);
   const days = useMemo(() => { if (tab !== 'Distance') return null; const per = new Map<string, { t: number; nm: number }[]>(); for (const b of el) { const r = dailyRuns(b.pts, upTo); if (r) per.set(b.id, fullDays(r, b.pts[0][0], upTo)); } return per; }, [tab, el, upTo]);
-  const rank = useMemo(() => (tab === 'Leaderboard' && profiles && el.length ? rankSeries(el, profiles, tStart, tEnd) : null), [tab, el, profiles, tStart, tEnd]);
   // Weather: for every model layer, the lowest and highest value any boat met at each time, the fleet average, and the selected boat. Whole race at once, nothing animated.
   const wx = useMemo(() => {
     if (tab !== 'Weather' || !rws || !el.length) return null;
@@ -99,6 +104,17 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
     });
     return { xs, charts: out.filter((c) => c.has) };
   }, [tab, rws, el, tStart, tEnd, selId]);
+  // Each boat's value at the timeline time, for the highest / selected / median / lowest tables under the charts.
+  const wxNow = useMemo(() => {
+    if (!wx || !rws) return null;
+    const m = new Map<string, Map<string, number>>();
+    for (const { layer } of wx.charts) {
+      const v = new Map<string, number>();
+      for (const b of el) { if (tq < b.pts[0][0] || tq > b.pts[b.pts.length - 1][0]) continue; const x = wxAt(rws.get(b.id), layer.v, tq, WX_STEP * 2); if (x != null) v.set(b.id, layer.xf ? layer.xf(x) : x); }
+      m.set(layer.id, v);
+    }
+    return m;
+  }, [wx, rws, el, tq]);
 
   const body = (() => {
     if (tab === 'Route') return route;
@@ -150,25 +166,6 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
       </>;
     }
 
-    if (tab === 'Leaderboard' && rank) {
-      const rows = leaderboard(el, profiles, tq), prev = new Map(leaderboard(el, profiles, tq - DAY).map((r) => [r.id, r.rank])), lead = rows[0]?.dtg ?? 0;
-      const fin = rows.filter((r) => r.finished).map((r) => ({ id: r.id, dur: r.finishT! - (profiles.get(r.id)?.startT ?? 0) })).sort((a, b) => a.dur - b.dur)[0]?.id;
-      const xs = cut(rank.ts), ys = (id: string) => (rank.per.get(id) ?? []).slice(0, xs.length);
-      const series: S[] = [
-        ...el.filter((t) => t.id !== fin && t.id !== selId).map((t) => ({ id: t.id, label: t.name, color: 'rgba(154,167,180,.5)', w: 1, y: ys(t.id) })),
-        ...(fin ? [{ id: 'fin', label: `Fastest finisher · ${names.get(fin)}`, color: BEST, w: 2.4, y: ys(fin) }] : []),
-        ...(selId && selId !== fin ? [{ id: 'sel', label: `Selected boat · ${selName}`, color: SEL, w: 2.6, y: ys(selId) }] : [])];
-      return <>
-        <div className="note">Ranked by distance still to go to Rodney Bay at each boat’s latest report; finishers rank by finish time. Move the timeline to watch it change.</div>
-        <Key items={[...(fin ? [{ label: `Fastest finisher · ${names.get(fin)}`, color: BEST }] : []), ...(selId ? [{ label: `Selected boat · ${selName}`, color: SEL }] : []), { label: `All ${el.length} boats`, color: MID }]} />{noSel}
-        <FillChart render={(w, h) => <Chart xs={xs} series={series} xFmt={fmtDay} yRev yMin={1} now={tq} h={h} w={w} />} />
-        <div className="wx-h">Standings</div>
-        <Tbl head={['#', 'Boat', 'To go', 'Gap', '24 h']} rows={rows.slice(0, 40).map((r) => { const p = prev.get(r.id), d = p == null ? null : p - r.rank;
-          return [r.rank, <a className="lnk" onClick={() => onPick(r.id)} style={r.id === selId ? { color: SEL, fontWeight: 700 } : r.id === fin ? { color: BEST } : undefined}>{r.name}{tq - r.lastT > 36 * 3600 ? ' ·' : ''}</a>, r.finished ? 'finished' : `${f0(r.dtg)} nm`, r.finished ? fmtDay(r.finishT!) : r.rank === 1 ? '–' : `+${f0(r.dtg - lead)}`, d == null ? 'new' : d > 0 ? `▲${d}` : d < 0 ? `▼${-d}` : '–']; })} />
-        {rows.length > 40 && <div className="note">Showing the first 40 of {rows.length}.</div>}
-      </>;
-    }
-
     if (tab === 'Weather') {
       if (!rws) return <div className="note">Loading route weather…</div>;
       if (!wx) return <div className="note">Nothing to plot yet.</div>;
@@ -181,6 +178,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
             <div className="wx-h" style={{ marginTop: 12, fontSize: 13 }}>{layer.label.includes(layer.unit) ? layer.label : `${layer.label} (${layer.unit})`}</div>
             <Chart xs={wx.xs} h={120} xFmt={fmtDay} yFmt={(v) => v.toFixed(layer.decimals)} now={tEff} band={{ lo, hi, color: BOX }}
               series={[{ id: 'avg', label: 'Fleet average', color: MID, y: avg, w: 1.6, dash: '4 3' }, ...(selId ? [{ id: 'sel', label: 'Selected', color: SEL, y: sel, w: 2.2 }] : [])]} />
+            {wxNow?.get(layer.id) && <RangeTbl vals={wxNow.get(layer.id)!} names={names} sel={selId} fmt={(n) => `${n.toFixed(layer.decimals)} ${layer.unit}`} />}
           </div>))}
         {sb && ex && <>
           <div className="wx-h" style={{ marginTop: 14 }}>{sb.name} · conditions sailed through</div>

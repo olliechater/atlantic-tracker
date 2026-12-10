@@ -524,7 +524,17 @@ export default function App() {
   const [favs, setFavs] = useState<string[] | null>(() => { try { const v = localStorage.getItem('favs1'); return v ? JSON.parse(v) : null; } catch { return null; } });
   const favSet = useMemo(() => new Set(favs ?? (hb ? [hb.id] : [])), [favs, hb]);
   const toggleFav = (id: string) => { const n = new Set(favSet); if (n.has(id)) n.delete(id); else n.add(id); const arr = [...n]; setFavs(arr); try { localStorage.setItem('favs1', JSON.stringify(arr)); } catch { /* ignore */ } };
-  const list = useMemo(() => fleetAt.filter((b) => (b.id === sel || !filteredOut.has(b.id)) && b.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => (Number(favSet.has(b.id)) - Number(favSet.has(a.id))) || (a.hb ? -1 : b.hb ? 1 : a.name.localeCompare(b.name))), [fleetAt, search, favSet, filteredOut, sel]);
+  // Finish position in the race: finishers in order of arrival, DNF for boats known not to have attempted the crossing, TBC for everyone still racing.
+  const standings = useMemo(() => {
+    const m = new Map<string, { pos: number | null; status: 'FIN' | 'DNF' | 'TBC' }>();
+    tracks.map((t) => ({ id: t.id, ft: profiles.get(t.id)?.finishT ?? null })).filter((x): x is { id: string; ft: number } => x.ft != null && x.ft <= tEff).sort((a, b) => a.ft - b.ft).forEach((x, k) => m.set(x.id, { pos: k + 1, status: 'FIN' }));
+    for (const t of tracks) if (!m.has(t.id)) m.set(t.id, { pos: null, status: isNonStarter(t.name) ? 'DNF' : 'TBC' });
+    return m;
+  }, [tracks, profiles, tEff]);
+  const list = useMemo(() => {
+    const rk = (id: string) => { const x = standings.get(id); return x?.status === 'FIN' ? x.pos! : x?.status === 'DNF' ? 2e6 : 1e6; };
+    return fleetAt.filter((b) => (b.id === sel || !filteredOut.has(b.id)) && b.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => (Number(favSet.has(b.id)) - Number(favSet.has(a.id))) || (rk(a.id) - rk(b.id)) || a.name.localeCompare(b.name));
+  }, [fleetAt, search, favSet, filteredOut, sel, standings]);
 
   const latest = status?.latestFixUtc ? Date.parse(status.latestFixUtc) / 1000 : null;
   const stepS = gran * HOUR, offS = tzOff(nowS);
@@ -626,19 +636,20 @@ export default function App() {
           <label><input type="checkbox" checked={exclCV} onChange={(e) => setExclCV(e.target.checked)} /> Exclude boats via Cape Verde</label>
           <label><input type="checkbox" checked={hideNA} onChange={(e) => setHideNA(e.target.checked)} /> Hide boats that didn't attempt transatlantic</label>
         </div>
-        <div className="boats-head"><span className="c-tog" /><span className="c-star" /><span className="nm">Boat</span><span className="c-dist">Distance traveled</span><span className="c-dur">Duration</span><span className="c-last">Last report</span></div>
+        <div className="bscroll"><div className="boats-head"><span className="c-tog" /><span className="c-star" /><span className="c-pos">Pos</span><span className="nm">Boat</span><span className="c-dur">Duration</span><span className="c-dist">Distance</span><span className="c-last">Last report</span></div>
         <ul className="boats" onMouseLeave={() => setHoverId(null)}>
           {list.map((b) => (
             <li key={b.id} className={`${b.sel ? 'sel' : ''} ${b.hb ? 'hbrow' : ''}`} onClick={() => jumpTo(b.id)} onMouseEnter={() => { if (window.innerWidth >= 900) setHoverId(b.id); }}>
               <button role="switch" aria-checked={isShown(b.id)} aria-label={`Show ${b.name} on the map`} className={`tog ${isShown(b.id) ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); toggleShown(b.id); }}><i /></button>
               <button className={`star ${favSet.has(b.id) ? 'on' : ''}`} aria-label={favSet.has(b.id) ? `Remove ${b.name} from favourites` : `Add ${b.name} to favourites`} aria-pressed={favSet.has(b.id)} onClick={(e) => { e.stopPropagation(); toggleFav(b.id); }}>{favSet.has(b.id) ? '★' : '☆'}</button>
+              <span className={`c-pos ${standings.get(b.id)?.status === 'DNF' ? 'dnf' : ''}`}>{standings.get(b.id)?.status === 'FIN' ? standings.get(b.id)!.pos : standings.get(b.id)?.status}</span>
               <span className="nm">{b.name}</span>
-              <span className="c-dist">{nmFmt(cumNm.get(b.id)?.[b.i] ?? 0)} nm</span>
               <span className="c-dur">{(() => { const p = profiles.get(b.id), fin = p?.finishT != null && p.finishT <= tEff; return fmtDur(((fin ? p!.finishT! : tAge) - (p?.startT ?? b.t))); })()}</span>
+              <span className="c-dist">{nmFmt(cumNm.get(b.id)?.[b.i] ?? 0)} nm</span>
               <span className={`c-last ${b.stale && !(profiles.get(b.id)?.finishT != null && profiles.get(b.id)!.finishT! <= tEff) ? 'bad' : ''}`}>{profiles.get(b.id)?.finishT != null && profiles.get(b.id)!.finishT! <= tEff ? 'finished' : fmtAgo(tAge - b.t)}</span>
             </li>
           ))}
-        </ul>
+        </ul></div>
         <div className="sb-foot">Positions: YB Tracking (official race viewer). Reported fixes only, never interpolated.</div>
       </aside>
 
