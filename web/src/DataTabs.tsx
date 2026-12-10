@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import type { Track } from './api';
 import type { Profile } from './analysis';
 import { LAYERS } from './colors';
-import { avgSpeed, dailyRuns, eligible, exposure, extremeLegs, fullDays, leaderboard, legs, mean, median, rankSeries, speedBins, wxAt, wxSamples, wxSum, wxHours, wxAvg, wxMax, wxMin, wxHoursAbove, type WxSample, type RW, DAY } from './analytics';
+import { avgSpeed, dailyRuns, eligible, exposure, extremeLegs, fullDays, leaderboard, legs, mean, median, rankSeries, speedBins, wxAt, wxSamples, wxSum, wxHours, wxAvg, wxMax, wxMin, wxHoursAbove, wxLongestBelow, wxEvents, type WxSample, type RW, DAY } from './analytics';
 
 const SEL = '#ffb300', BEST = '#4ade80', WORST = '#f87171', MID = '#9aa7b4', BOX = 'rgba(79,195,247,.24)';
 const fmtD = (t: number) => new Date(t * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
@@ -54,16 +54,16 @@ function FillChart({ render }: { render: (w: number, h: number) => ReactNode }) 
   return <div ref={wrap} style={{ minHeight: 220 }}>{render(size.w, size.h)}</div>;
 }
 const Key = ({ items }: { items: { label: string; color: string; dash?: boolean; box?: boolean }[] }) => <div className="chartkey" style={{ flexWrap: 'wrap' }}>{items.map((i) => <span key={i.label} style={{ color: i.color }}>{i.box ? '▇' : i.dash ? '┅' : '━'} {i.label}</span>)}</div>;
-function RangeTbl({ rows, names, sel }: { rows: { label: string; vals: Map<string, number>; fmt: (n: number) => string }[]; names: Map<string, string>; sel: string | null }) {
+function RangeTbl({ rows, names, sel, avg }: { avg?: boolean; rows: { label: string; vals: Map<string, number>; fmt: (n: number) => string }[]; names: Map<string, string>; sel: string | null }) {
   const sub = (t: string) => <span style={{ opacity: 0.65, fontSize: 10.5 }}>{t}</span>;
   const body = rows.map((r) => {
     const a = [...r.vals].filter(([, v]) => Number.isFinite(v)).sort((x, y) => y[1] - x[1]); if (!a.length) return null;
     const hi = a[0], lo = a[a.length - 1], me = sel ? r.vals.get(sel) : undefined;
     const c = (id: string | undefined, v: number | undefined) => <>{sub(id ? names.get(id) ?? '–' : '–')}<br />{v != null && Number.isFinite(v) ? r.fmt(v) : '–'}</>;
-    return <tr key={r.label}><td>{r.label}</td><td>{c(hi[0], hi[1])}</td><td>{c(sel ?? undefined, me)}</td><td>{sub(`${a.length} boats`)}<br />{r.fmt(median(a.map((x) => x[1])))}</td><td>{c(lo[0], lo[1])}</td></tr>;
+    return <tr key={r.label}><td>{r.label}</td><td>{c(hi[0], hi[1])}</td><td>{c(sel ?? undefined, me)}</td><td>{sub(`${a.length} boats`)}<br />{r.fmt(avg ? mean(a.map((x) => x[1])) : median(a.map((x) => x[1])))}</td><td>{c(lo[0], lo[1])}</td></tr>;
   }).filter(Boolean);
   if (!body.length) return null;
-  return <table className="kv tight rtab"><thead><tr><th></th><th>Highest</th><th>Selected</th><th>Fleet median</th><th>Lowest</th></tr></thead><tbody>{body}</tbody></table>;
+  return <table className="kv tight rtab"><thead><tr><th></th><th>Highest</th><th>Selected</th><th>{avg ? 'Fleet average' : 'Fleet median'}</th><th>Lowest</th></tr></thead><tbody>{body}</tbody></table>;
 }
 type StatRow = { label: string; fn: (s: WxSample[]) => number; fmt: (n: number) => string };
 /** What to measure for each weather layer over a boat's whole journey so far: totals, averages, peaks and time above a threshold, not just a single reading. */
@@ -71,9 +71,9 @@ function statRows(layer: { v: string; unit: string; decimals: number }): StatRow
   const d = (n: number) => (x: number) => `${x.toFixed(n)}${layer.unit === '%' ? '%' : ' ' + layer.unit}`, hrs = (x: number) => `${Math.round(x)} h`;
   switch (layer.v) {
     case 'precip_mm': return [{ label: 'Total rain fallen on the boat', fn: wxSum, fmt: (x) => `${x.toFixed(x < 10 ? 1 : 0)} mm` }, { label: 'Hours of rain (0.1 mm/h or more)', fn: (s) => wxHoursAbove(s, 0.1), fmt: hrs }, { label: 'Heaviest rain rate', fn: wxMax, fmt: d(1) }];
-    case 'wind_speed_kn': return [{ label: 'Average', fn: wxAvg, fmt: d(1) }, { label: 'Hours above 25 kn', fn: (s) => wxHoursAbove(s, 25), fmt: hrs }, { label: 'Hours under 8 kn', fn: (s) => wxHours(s) - wxHoursAbove(s, 8), fmt: hrs }, { label: 'Peak', fn: wxMax, fmt: d(0) }];
+    case 'wind_speed_kn': return [{ label: 'Average', fn: wxAvg, fmt: d(1) }, { label: 'Peak', fn: wxMax, fmt: d(0) }, { label: 'Longest calm (under 8 kn)', fn: (s) => wxLongestBelow(s, 8), fmt: hrs }];
     case 'wind_gust_kn': return [{ label: 'Strongest gust', fn: wxMax, fmt: d(0) }, { label: 'Average', fn: wxAvg, fmt: d(1) }, { label: 'Hours above 35 kn', fn: (s) => wxHoursAbove(s, 35), fmt: hrs }];
-    case 'wave_height_m': return [{ label: 'Average', fn: wxAvg, fmt: d(1) }, { label: 'Biggest', fn: wxMax, fmt: d(1) }, { label: 'Hours above 3 m', fn: (s) => wxHoursAbove(s, 3), fmt: hrs }];
+    case 'wave_height_m': return [{ label: 'Average', fn: wxAvg, fmt: d(1) }, { label: 'Biggest', fn: wxMax, fmt: d(1) }, { label: 'Hours above 2 m', fn: (s) => wxHoursAbove(s, 2), fmt: hrs }];
     case 'swell_height_m': return [{ label: 'Average', fn: wxAvg, fmt: d(1) }, { label: 'Biggest', fn: wxMax, fmt: d(1) }, { label: 'Hours above 3 m', fn: (s) => wxHoursAbove(s, 3), fmt: hrs }];
     case 'precip_prob_pct': return [{ label: 'Average', fn: wxAvg, fmt: d(0) }, { label: 'Hours above 50%', fn: (s) => wxHoursAbove(s, 50), fmt: hrs }];
     case 'cape_jkg': return [{ label: 'Average', fn: wxAvg, fmt: d(0) }, { label: 'Peak', fn: wxMax, fmt: d(0) }, { label: 'Hours above 60%', fn: (s) => wxHoursAbove(s, 60), fmt: hrs }];
@@ -90,6 +90,8 @@ function Tbl({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
 const TABS = ['Route', 'Speed', 'Distance', 'Weather'] as const;
 type Tab = (typeof TABS)[number];
 const WX_STEP = 3 * 3600;
+const SHOWN_LAYERS = ['wind', 'waves', 'current', 'sst', 'temp', 'rain'];
+const SQUALL_MM = 2.5; // a squall: rain at 2.5 mm/h or more; events more than 3 h apart count separately
 
 export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, onPick, route, onClose }: {
   tracks: Track[]; profiles: Map<string, Profile> | null; tEff: number; nowS: number; masterId: string | null;
@@ -114,7 +116,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
   const wx = useMemo(() => {
     if (tab !== 'Weather' || !rws || !el.length) return null;
     const xs: number[] = []; for (let t = tStart; t <= tEnd; t += WX_STEP) xs.push(t);
-    const out = LAYERS.map((layer) => {
+    const out = LAYERS.filter((l) => SHOWN_LAYERS.includes(l.id)).map((layer) => {
       const f = (v: number | null) => (v == null ? null : layer.xf ? layer.xf(v) : v);
       const at = (b: Track, t: number) => (t >= b.pts[0][0] && t <= Math.min(b.pts[b.pts.length - 1][0], profiles?.get(b.id)?.finishT ?? Infinity) ? f(wxAt(rws.get(b.id), layer.v, t, WX_STEP * 2)) : null);
       const lo: (number | null)[] = [], hi: (number | null)[] = [], avg: (number | null)[] = [], sel: (number | null)[] = [];
@@ -138,6 +140,11 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
         if (smp.length < 3) continue; for (const r of rows) { const x = r.fn(smp); if (Number.isFinite(x)) r.vals.set(b.id, x); }
       }
       m.set(layer.id, rows.map(({ label, vals, fmt }) => ({ label, vals, fmt })));
+      if (layer.v === 'precip_mm') {
+        const sq = new Map<string, number>();
+        for (const b of el) { const t1 = Math.min(tq, b.pts[b.pts.length - 1][0], profiles?.get(b.id)?.finishT ?? Infinity), smp = wxSamples(rws.get(b.id), layer.v, b.pts[0][0], t1); if (smp.length >= 3) sq.set(b.id, wxEvents(smp, SQUALL_MM)); }
+        m.set('rain:squall', [{ label: 'Squalls', vals: sq, fmt: (n) => String(Math.round(n)) }]);
+      }
     }
     return m;
   }, [wx, rws, el, tq, profiles]);
@@ -205,6 +212,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
             <Chart xs={wx.xs} h={120} xFmt={fmtDay} yFmt={(v) => v.toFixed(layer.decimals)} now={tEff} band={{ lo, hi, color: BOX }}
               series={[{ id: 'avg', label: 'Fleet average', color: MID, y: avg, w: 1.6, dash: '4 3' }, ...(selId ? [{ id: 'sel', label: 'Selected', color: SEL, y: sel, w: 2.2 }] : [])]} />
             {wxNow?.get(layer.id) && <RangeTbl rows={wxNow.get(layer.id)!} names={names} sel={selId} />}
+            {layer.v === 'precip_mm' && wxNow?.get('rain:squall') && <><div className="wx-h" style={{ marginTop: 6, fontSize: 12 }}>Squall count</div><RangeTbl avg rows={wxNow.get('rain:squall')!} names={names} sel={selId} /><div className="note">A squall is rain at {SQUALL_MM} mm/h or more in the forecast model at the boat’s position. Rain more than 3 hours apart counts as a separate squall.</div></>}
           </div>))}
         {sb && ex && <>
           <div className="wx-h" style={{ marginTop: 14 }}>{sb.name} · conditions sailed through</div>

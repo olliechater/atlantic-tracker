@@ -69,3 +69,11 @@ test('weather journey stats: rain is added up over hours, time above a threshold
   assert.equal(Math.round(wxSum(s)), 10); assert.equal(wxMax(s), 2); assert.equal(wxHoursAbove(s, 1), 5); assert.ok(Math.abs(wxAvg(s) - 10 / 9) < 0.01);
   assert.deepEqual(wxSamples({ t, v: { precip_mm: r } }, 'nope', 0, 9 * 3600), []);
 });
+
+test('longest calm and squall events', async () => {
+  const { wxSamples, wxLongestBelow, wxEvents } = await import('../web/src/analytics.ts');
+  const v = [10, 3, 3, 3, 12, 4, 4, 10, 2, 2, 2, 2, 2, 11], t = v.map((_, i) => i * 3600);
+  const s = wxSamples({ t, v: { w: v } }, 'w', 0, 13 * 3600); assert.equal(wxLongestBelow(s, 8), 5);
+  const r = [0, 3, 3, 0, 0, 0, 0, 0, 4, 0, 5, 0], s2 = wxSamples({ t: r.map((_, i) => i * 3600), v: { p: r } }, 'p', 0, 11 * 3600);
+  assert.equal(wxEvents(s2, 2.5), 2);
+});

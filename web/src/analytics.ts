@@ -132,12 +132,12 @@ export const wxAt = (rw: RW | undefined, v: string, t: number, maxGap = 7200): n
   if (k < 0 || t - rw.t[k] > maxGap) return null; return rw.v[v]?.[k] ?? null;
 };
 /** One boat's model values at its own position between t0 and t1, each with the hours it stands for (so rain can be added up). */
-export interface WxSample { v: number; w: number }
+export interface WxSample { t: number; v: number; w: number }
 export function wxSamples(rw: RW | undefined, v: string, t0: number, t1: number, xf?: (n: number) => number): WxSample[] {
   const a = rw?.v[v]; if (!rw || !a) return []; const o: WxSample[] = [];
   for (let i = 0; i < rw.t.length; i++) {
     const t = rw.t[i]; if (t < t0) continue; if (t > t1) break; const x = a[i]; if (x == null) continue;
-    const next = i + 1 < rw.t.length ? Math.min(rw.t[i + 1], t1) : t1; o.push({ v: xf ? xf(x) : x, w: Math.min(Math.max((next - t) / 3600, 0), 6) });
+    const next = i + 1 < rw.t.length ? Math.min(rw.t[i + 1], t1) : t1; o.push({ t, v: xf ? xf(x) : x, w: Math.min(Math.max((next - t) / 3600, 0), 6) });
   }
   return o;
 }
@@ -146,6 +146,16 @@ export const wxHours = (s: WxSample[]) => s.reduce((a, x) => a + x.w, 0);
 export const wxAvg = (s: WxSample[]) => { const h = wxHours(s); return h > 0 ? wxSum(s) / h : NaN; };
 export const wxMax = (s: WxSample[]) => (s.length ? Math.max(...s.map((x) => x.v)) : NaN);
 export const wxMin = (s: WxSample[]) => (s.length ? Math.min(...s.map((x) => x.v)) : NaN);
+/** Longest unbroken stretch (hours) with the value under `th`. */
+export function wxLongestBelow(s: WxSample[], th: number, breakS = 8 * 3600): number {
+  let best = 0, run = 0, last = -Infinity;
+  for (const x of s) { if (x.t - last > breakS) run = 0; last = x.t; if (x.v < th) { run += x.w; if (run > best) best = run; } else run = 0; }
+  return best;
+}
+/** Separate events where the value reaches `th`; events further apart than `gapS` count separately. */
+export function wxEvents(s: WxSample[], th: number, gapS = 3 * 3600): number {
+  let n = 0, lastHigh = -Infinity; for (const x of s) if (x.v >= th) { if (x.t - lastHigh > gapS) n++; lastHigh = x.t; } return n;
+}
 export const wxHoursAbove = (s: WxSample[], th: number) => s.reduce((a, x) => a + (x.v >= th ? x.w : 0), 0);
 const angDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 export interface Exposure { hours: number; wind: number; calmPct: number; strongPct: number; wave: number; current: number; helpCurrent: number }
