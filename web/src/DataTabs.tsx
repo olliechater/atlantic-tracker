@@ -101,7 +101,11 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
   const [tab, setTab] = useState<Tab>('Route');
   const tq = Math.floor(tEff / 1800) * 1800;
   // tracks arrive already filtered by the Boat Selector (Cape Verde / didn't attempt)
-  const el = useMemo(() => (profiles && tab !== 'Route' ? eligible(tracks, profiles, nowS, false) : []), [tracks, profiles, nowS, tab]);
+  // Every analysis stops at the boat's finish: whatever it does moored up afterwards (0 nm days, 0 kn legs, mooring weather) is not part of the race.
+  const el = useMemo(() => (profiles && tab !== 'Route' ? eligible(tracks, profiles, nowS, false).map((t) => {
+    const ft = profiles.get(t.id)?.finishT; if (ft == null) return t;
+    const k = t.pts.findIndex((p) => p[0] > ft); return k < 0 ? t : { ...t, pts: t.pts.slice(0, k + 1) };
+  }) : []), [tracks, profiles, nowS, tab]);
   const names = useMemo(() => new Map(tracks.map((t) => [t.id, t.name])), [tracks]);
   const selId = masterId && el.some((t) => t.id === masterId) ? masterId : null;
   const selName = selId ? names.get(selId)! : '';
