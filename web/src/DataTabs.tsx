@@ -92,8 +92,7 @@ function Tbl({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
 const TABS = ['Route', 'Speed', 'Distance', 'Weather'] as const;
 type Tab = (typeof TABS)[number];
 const WX_STEP = 3 * 3600;
-const SHOWN_LAYERS = ['wind', 'waves', 'current', 'sst', 'temp', 'rain'];
-const SQUALL_MM = 2.5; // a squall: rain at 2.5 mm/h or more; events more than 3 h apart count separately
+const SHOWN_LAYERS = ['wind', 'rain', 'waves']; // charts shown, in this order
 
 export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, onPick, route, onClose }: {
   tracks: Track[]; profiles: Map<string, Profile> | null; tEff: number; nowS: number; masterId: string | null;
@@ -118,7 +117,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
   const wx = useMemo(() => {
     if (tab !== 'Weather' || !rws || !el.length) return null;
     const xs: number[] = []; for (let t = tStart; t <= tEnd; t += WX_STEP) xs.push(t);
-    const out = LAYERS.filter((l) => SHOWN_LAYERS.includes(l.id)).map((layer) => {
+    const out = SHOWN_LAYERS.map((id) => LAYERS.find((l) => l.id === id)!).filter(Boolean).map((layer) => {
       const f = (v: number | null) => (v == null ? null : layer.xf ? layer.xf(v) : v);
       const at = (b: Track, t: number) => (t >= b.pts[0][0] && t <= Math.min(b.pts[b.pts.length - 1][0], profiles?.get(b.id)?.finishT ?? Infinity) ? f(wxAt(rws.get(b.id), layer.v, t, WX_STEP * 2)) : null);
       const lo: (number | null)[] = [], hi: (number | null)[] = [], avg: (number | null)[] = [], sel: (number | null)[] = [];
@@ -142,11 +141,6 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
         if (smp.length < 3) continue; for (const r of rows) { const x = r.fn(smp); if (Number.isFinite(x)) r.vals.set(b.id, x); }
       }
       m.set(layer.id, rows.map(({ label, vals, fmt }) => ({ label, vals, fmt })));
-      if (layer.v === 'precip_mm') {
-        const sq = new Map<string, number>();
-        for (const b of el) { const t1 = Math.min(tq, b.pts[b.pts.length - 1][0], profiles?.get(b.id)?.finishT ?? Infinity), smp = wxSamples(rws.get(b.id), layer.v, b.pts[0][0], t1); if (smp.length >= 3) sq.set(b.id, wxEvents(smp, SQUALL_MM)); }
-        m.set('rain:squall', [{ label: 'Squalls', vals: sq, fmt: (n) => String(Math.round(n)) }]);
-      }
     }
     return m;
   }, [wx, rws, el, tq, profiles]);
@@ -214,7 +208,6 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
             <Chart xs={wx.xs} h={120} xFmt={fmtDay} yFmt={(v) => v.toFixed(layer.decimals)} now={tEff} band={{ lo, hi, color: BOX }}
               series={[{ id: 'avg', label: 'Fleet average', color: MID, y: avg, w: 1.6, dash: '4 3' }, ...(selId ? [{ id: 'sel', label: 'Selected', color: SEL, y: sel, w: 2.2 }] : [])]} />
             {wxNow?.get(layer.id) && <RangeTbl rows={wxNow.get(layer.id)!} names={names} sel={selId} />}
-            {layer.v === 'precip_mm' && wxNow?.get('rain:squall') && <><div className="wx-h" style={{ marginTop: 6, fontSize: 12 }}>Squall count</div><RangeTbl rows={wxNow.get('rain:squall')!} names={names} sel={selId} /><div className="note">A squall is rain at {SQUALL_MM} mm/h or more in the forecast model at the boat’s position. Rain more than 3 hours apart counts as a separate squall.</div></>}
           </div>))}
         {sb && ex && <>
           <div className="wx-h" style={{ marginTop: 14 }}>{sb.name} · conditions sailed through</div>
