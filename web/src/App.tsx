@@ -533,10 +533,19 @@ export default function App() {
     for (const t of tracks) if (!m.has(t.id)) m.set(t.id, { pos: null, status: isNonStarter(t.name) ? 'DNF' : 'TBC' });
     return m;
   }, [tracks, profiles, tEff]);
+  // Boat Selector order: favourites stay on top; within the favourites and within the rest, boats follow the chosen column (click a heading again to reverse).
+  const [sortBy, setSortBy] = useState<{ k: 'pos' | 'name' | 'dur' | 'dist'; dir: 1 | -1 }>({ k: 'pos', dir: 1 });
+  const clickSort = (k: 'pos' | 'name' | 'dur' | 'dist') => setSortBy((c) => (c.k === k ? { k, dir: (-c.dir) as 1 | -1 } : { k, dir: 1 }));
+  const durSecOf = (id: string, lastT: number) => { const p = profiles.get(id); if (!p) return 0; const fin = p.finishT != null && p.finishT <= tEff; return (fin ? p.finishT! : tAge) - (p.startT ?? lastT); };
   const list = useMemo(() => {
     const rk = (id: string) => { const x = standings.get(id); return x?.status === 'FIN' ? x.pos! : x?.status === 'DNF' ? 2e6 : 1e6; };
-    return fleetAt.filter((b) => (b.id === sel || !filteredOut.has(b.id)) && b.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => (Number(favSet.has(b.id)) - Number(favSet.has(a.id))) || (rk(a.id) - rk(b.id)) || a.name.localeCompare(b.name));
-  }, [fleetAt, search, favSet, filteredOut, sel, standings]);
+    const key = (b: (typeof fleetAt)[number]) => (sortBy.k === 'pos' ? rk(b.id) : sortBy.k === 'dur' ? durSecOf(b.id, b.t) : sortBy.k === 'dist' ? cumNm.get(b.id)?.[b.i] ?? 0 : 0);
+    return fleetAt.filter((b) => (b.id === sel || !filteredOut.has(b.id)) && b.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => {
+      const f = Number(favSet.has(b.id)) - Number(favSet.has(a.id)); if (f) return f;
+      const c = sortBy.k === 'name' ? a.name.localeCompare(b.name) : key(a) - key(b); if (c) return c * sortBy.dir;
+      return a.name.localeCompare(b.name);
+    });
+  }, [fleetAt, search, favSet, filteredOut, sel, standings, sortBy, cumNm, profiles, tEff, tAge]); // eslint-disable-line
 
   const latest = status?.latestFixUtc ? Date.parse(status.latestFixUtc) / 1000 : null;
   const stepS = gran * HOUR, offS = tzOff(nowS);
@@ -638,7 +647,7 @@ export default function App() {
           <label><input type="checkbox" checked={exclCV} onChange={(e) => setExclCV(e.target.checked)} /> Exclude boats via Cape Verde</label>
           <label><input type="checkbox" checked={hideNA} onChange={(e) => setHideNA(e.target.checked)} /> Hide boats that didn't attempt transatlantic</label>
         </div>
-        <div className="bscroll"><div className="boats-head"><span className="c-tog" /><span className="c-star" /><span className="c-pos">Pos</span><span className="nm">Boat</span><span className="c-dur">Duration</span><span className="c-dist">Distance</span></div>
+        <div className="boats-head"><span className="c-tog" /><span className="c-star" />{([['pos', 'Pos', 'c-pos'], ['name', 'Boat', 'nm'], ['dur', 'Duration', 'c-dur'], ['dist', 'Distance', 'c-dist']] as const).map(([k, l, c]) => <button key={k} className={`${c} hsort ${sortBy.k === k ? 'on' : ''}`} onClick={() => clickSort(k)}>{l}{sortBy.k === k ? (sortBy.dir === 1 ? ' ▲' : ' ▼') : ''}</button>)}</div>
         <ul className="boats" onMouseLeave={() => setHoverId(null)}>
           {list.map((b) => (
             <li key={b.id} className={`${b.sel ? 'sel' : ''} ${b.hb ? 'hbrow' : ''}`} onClick={() => jumpTo(b.id)} onMouseEnter={() => { if (window.innerWidth >= 900) setHoverId(b.id); }}>
@@ -650,7 +659,7 @@ export default function App() {
               <span className="c-dist">{nmFmt(cumNm.get(b.id)?.[b.i] ?? 0)} nm</span>
             </li>
           ))}
-        </ul></div>
+        </ul>
         <div className="sb-foot">Positions: YB Tracking (official race viewer). Reported fixes only, never interpolated.</div>
       </aside>
 

@@ -317,3 +317,10 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
 .boats .nm, .boats-head .nm { flex: 0 0 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c-pos { flex: none; width: 38px; text-align: right; white-space: nowrap; font-size: 12px; color: var(--mut); } .boats-head .c-pos { font-size: 11px; } .c-pos.dnf { color: #ffb74d; }
 @media (max-width: 899px) { .sidebar { width: 100vw; border-right: 0; } .c-dist { width: 70px; } .c-last { width: 76px; } .c-dur { width: 70px; } }
+
+/* Boat Selector: no sideways scroll; sortable headings */
+.bscroll { display: contents; } .bscroll > .boats-head, .bscroll > .boats { min-width: 0; }
+.boats .nm, .boats-head .nm { flex: 1 1 auto; min-width: 0; text-align: left; }
+.boats-head .hsort { background: none; border: 0; padding: 0; margin: 0; color: var(--mut); font: inherit; font-size: 11px; cursor: pointer; white-space: nowrap; } .boats-head .hsort.on { color: #ffb300; font-weight: 700; }
+.boats-head .c-pos, .boats-head .c-dur, .boats-head .c-dist { text-align: right; }
+@media (max-width: 899px) { .c-dur, .c-dist { display: none !important; } }
