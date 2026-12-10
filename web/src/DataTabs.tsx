@@ -54,16 +54,18 @@ function FillChart({ render }: { render: (w: number, h: number) => ReactNode }) 
   return <div ref={wrap} style={{ minHeight: 220 }}>{render(size.w, size.h)}</div>;
 }
 const Key = ({ items }: { items: { label: string; color: string; dash?: boolean; box?: boolean }[] }) => <div className="chartkey" style={{ flexWrap: 'wrap' }}>{items.map((i) => <span key={i.label} style={{ color: i.color }}>{i.box ? '▇' : i.dash ? '┅' : '━'} {i.label}</span>)}</div>;
-function RangeTbl({ rows, names, sel, avg }: { avg?: boolean; rows: { label: string; vals: Map<string, number>; fmt: (n: number) => string }[]; names: Map<string, string>; sel: string | null }) {
+function RangeTbl({ rows, names, sel }: { rows: { label: string; vals: Map<string, number>; fmt: (n: number) => string }[]; names: Map<string, string>; sel: string | null }) {
   const sub = (t: string) => <span style={{ opacity: 0.65, fontSize: 10.5 }}>{t}</span>;
-  const body = rows.map((r) => {
-    const a = [...r.vals].filter(([, v]) => Number.isFinite(v)).sort((x, y) => y[1] - x[1]); if (!a.length) return null;
-    const hi = a[0], lo = a[a.length - 1], me = sel ? r.vals.get(sel) : undefined;
-    const c = (id: string | undefined, v: number | undefined) => <>{sub(id ? names.get(id) ?? '–' : '–')}<br />{v != null && Number.isFinite(v) ? r.fmt(v) : '–'}</>;
-    return <tr key={r.label}><td>{r.label}</td><td>{c(hi[0], hi[1])}</td><td>{c(sel ?? undefined, me)}</td><td>{sub(`${a.length} boats`)}<br />{r.fmt(avg ? mean(a.map((x) => x[1])) : median(a.map((x) => x[1])))}</td><td>{c(lo[0], lo[1])}</td></tr>;
-  }).filter(Boolean);
-  if (!body.length) return null;
-  return <table className="kv tight rtab"><thead><tr><th></th><th>Highest</th><th>Selected</th><th>{avg ? 'Fleet average' : 'Fleet median'}</th><th>Lowest</th></tr></thead><tbody>{body}</tbody></table>;
+  const cols = rows.map((r) => { const a = [...r.vals].filter(([, v]) => Number.isFinite(v)).sort((x, y) => y[1] - x[1]); return a.length ? { r, a, hi: a[0], lo: a[a.length - 1], me: sel ? r.vals.get(sel) : undefined } : null; }).filter((c): c is NonNullable<typeof c> => !!c);
+  if (!cols.length) return null;
+  const cell = (id: string | undefined, v: number | undefined, f: (n: number) => string) => <>{sub(id ? names.get(id) ?? '–' : '–')}<br />{v != null && Number.isFinite(v) ? f(v) : '–'}</>;
+  const line = (label: string, f: (c: (typeof cols)[number]) => ReactNode) => <tr key={label}><td>{label}</td>{cols.map((c) => <td key={c.r.label}>{f(c)}</td>)}</tr>;
+  return <table className="kv tight rtab"><thead><tr><th></th>{cols.map((c) => <th key={c.r.label}>{c.r.label}</th>)}</tr></thead><tbody>
+    {line('Highest', (c) => cell(c.hi[0], c.hi[1], c.r.fmt))}
+    {line('Selected', (c) => cell(sel ?? undefined, c.me, c.r.fmt))}
+    {line('Fleet average', (c) => <>{sub(`${c.a.length} boats`)}<br />{c.r.fmt(mean(c.a.map((x) => x[1])))}</>)}
+    {line('Lowest', (c) => cell(c.lo[0], c.lo[1], c.r.fmt))}
+  </tbody></table>;
 }
 type StatRow = { label: string; fn: (s: WxSample[]) => number; fmt: (n: number) => string };
 /** What to measure for each weather layer over a boat's whole journey so far: totals, averages, peaks and time above a threshold, not just a single reading. */
@@ -212,7 +214,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
             <Chart xs={wx.xs} h={120} xFmt={fmtDay} yFmt={(v) => v.toFixed(layer.decimals)} now={tEff} band={{ lo, hi, color: BOX }}
               series={[{ id: 'avg', label: 'Fleet average', color: MID, y: avg, w: 1.6, dash: '4 3' }, ...(selId ? [{ id: 'sel', label: 'Selected', color: SEL, y: sel, w: 2.2 }] : [])]} />
             {wxNow?.get(layer.id) && <RangeTbl rows={wxNow.get(layer.id)!} names={names} sel={selId} />}
-            {layer.v === 'precip_mm' && wxNow?.get('rain:squall') && <><div className="wx-h" style={{ marginTop: 6, fontSize: 12 }}>Squall count</div><RangeTbl avg rows={wxNow.get('rain:squall')!} names={names} sel={selId} /><div className="note">A squall is rain at {SQUALL_MM} mm/h or more in the forecast model at the boat’s position. Rain more than 3 hours apart counts as a separate squall.</div></>}
+            {layer.v === 'precip_mm' && wxNow?.get('rain:squall') && <><div className="wx-h" style={{ marginTop: 6, fontSize: 12 }}>Squall count</div><RangeTbl rows={wxNow.get('rain:squall')!} names={names} sel={selId} /><div className="note">A squall is rain at {SQUALL_MM} mm/h or more in the forecast model at the boat’s position. Rain more than 3 hours apart counts as a separate squall.</div></>}
           </div>))}
         {sb && ex && <>
           <div className="wx-h" style={{ marginTop: 14 }}>{sb.name} · conditions sailed through</div>
