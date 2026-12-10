@@ -93,7 +93,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
     const xs: number[] = []; for (let t = tStart; t <= tEnd; t += WX_STEP) xs.push(t);
     const out = LAYERS.map((layer) => {
       const f = (v: number | null) => (v == null ? null : layer.xf ? layer.xf(v) : v);
-      const at = (b: Track, t: number) => (t >= b.pts[0][0] && t <= b.pts[b.pts.length - 1][0] ? f(wxAt(rws.get(b.id), layer.v, t, WX_STEP * 2)) : null);
+      const at = (b: Track, t: number) => (t >= b.pts[0][0] && t <= Math.min(b.pts[b.pts.length - 1][0], profiles?.get(b.id)?.finishT ?? Infinity) ? f(wxAt(rws.get(b.id), layer.v, t, WX_STEP * 2)) : null);
       const lo: (number | null)[] = [], hi: (number | null)[] = [], avg: (number | null)[] = [], sel: (number | null)[] = [];
       for (const t of xs) {
         const a: number[] = []; for (const b of el) { const v = at(b, t); if (v != null) a.push(v); }
@@ -103,18 +103,18 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
       return { layer, lo, hi, avg, sel, has: lo.some((v) => v != null) };
     });
     return { xs, charts: out.filter((c) => c.has) };
-  }, [tab, rws, el, tStart, tEnd, selId]);
+  }, [tab, rws, el, tStart, tEnd, selId, profiles]);
   // Each boat's value at the timeline time, for the highest / selected / median / lowest tables under the charts.
   const wxNow = useMemo(() => {
     if (!wx || !rws) return null;
     const m = new Map<string, Map<string, number>>();
     for (const { layer } of wx.charts) {
       const v = new Map<string, number>();
-      for (const b of el) { if (tq < b.pts[0][0] || tq > b.pts[b.pts.length - 1][0]) continue; const x = wxAt(rws.get(b.id), layer.v, tq, WX_STEP * 2); if (x != null) v.set(b.id, layer.xf ? layer.xf(x) : x); }
+      for (const b of el) { if (tq < b.pts[0][0] || tq > b.pts[b.pts.length - 1][0]) continue; const x = wxAt(rws.get(b.id), layer.v, Math.min(tq, profiles?.get(b.id)?.finishT ?? Infinity), WX_STEP * 2); if (x != null) v.set(b.id, layer.xf ? layer.xf(x) : x); }
       m.set(layer.id, v);
     }
     return m;
-  }, [wx, rws, el, tq]);
+  }, [wx, rws, el, tq, profiles]);
 
   const body = (() => {
     if (tab === 'Route') return route;

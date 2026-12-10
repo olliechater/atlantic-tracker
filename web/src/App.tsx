@@ -294,7 +294,7 @@ export default function App() {
   };
   const hbGrad = useMemo(() => {
     if (!showRoute || !hb || jIdx < 0) return null;
-    return gradFor(hb.pts, tEff, journey.slice(0, jIdx + 1).map((r) => ({ t: Date.parse(r.ts_utc) / 1000, v: r.weather?.[layer.v] == null ? null : layer.xf ? layer.xf(r.weather[layer.v]!) : r.weather[layer.v]! })));
+    return gradFor(hb.pts, tEff, journey.slice(0, jIdx + 1).filter((r) => Date.parse(r.ts_utc) / 1000 <= (profiles.get(hb.id)?.finishT ?? Infinity)).map((r) => ({ t: Date.parse(r.ts_utc) / 1000, v: r.weather?.[layer.v] == null ? null : layer.xf ? layer.xf(r.weather[layer.v]!) : r.weather[layer.v]! })));
   }, [showRoute, hb, tEff, journey, jIdx, layer]); // eslint-disable-line
   // Other boats: model values from the stored forecast grids at each whole hour (loaded only when needed).
   const [routeWx, setRouteWx] = useState<RouteWx | null>(null);
@@ -310,19 +310,21 @@ export default function App() {
   // The weather report for the chosen boat: Hummingbird from its per-report archive, every other boat from the hourly forecast-model grid at its position.
   const wxCur: Journey | undefined = useMemo(() => {
     if (!wxRepId) return undefined;
-    if (wxRepId === hb?.id) return journey[jIdx];
+    const ft = profiles.get(wxRepId)?.finishT, tw = ft != null ? Math.min(tEff, ft) : tEff; // the report freezes when the boat finishes: no weather for the mooring
+    if (wxRepId === hb?.id) { let r = -1; for (let i = 0; i < journey.length; i++) { if (Date.parse(journey[i].ts_utc) / 1000 <= tw) r = i; else break; } return journey[r]; }
     const rw = routeWx?.boats[wxRepId]; if (!rw) return undefined;
-    let k = -1; for (let i = 0; i < rw.t.length && rw.t[i] <= tEff; i++) k = i;
+    let k = -1; for (let i = 0; i < rw.t.length && rw.t[i] <= tw; i++) k = i;
     if (k < 0) return undefined;
     return { ts_utc: new Date(rw.t[k] * 1000).toISOString(), lat: 0, lon: 0, sog_kn: null, cog_deg: null, weather: Object.fromEntries(Object.keys(rw.v).map((v) => [v, rw.v[v][k]])), weather_kind: null, weather_provenance: null, weather_status: 'ok' };
-  }, [wxRepId, hb, journey, jIdx, routeWx, tEff]);
+  }, [wxRepId, hb, journey, profiles, routeWx, tEff]);
   const selGrad = useMemo(() => {
     if (!showRoute || !sel || sel === hb?.id || !routeWx) return null;
     const tr = tracks.find((x) => x.id === sel), rw = routeWx.boats[sel]; if (!tr || !rw) return null;
     const vals = rw.v[layer.v]; const reps: { t: number; v: number | null }[] = [];
-    for (let k = 0; k < rw.t.length && rw.t[k] <= tEff; k++) reps.push({ t: rw.t[k], v: vals && vals[k] != null ? (layer.xf ? layer.xf(vals[k]!) : vals[k]) : null });
+    const ftS = profiles.get(sel)?.finishT ?? Infinity;
+    for (let k = 0; k < rw.t.length && rw.t[k] <= Math.min(tEff, ftS); k++) reps.push({ t: rw.t[k], v: vals && vals[k] != null ? (layer.xf ? layer.xf(vals[k]!) : vals[k]) : null });
     return gradFor(tr.pts, tEff, reps);
-  }, [showRoute, sel, hb, routeWx, tracks, tEff, layer]); // eslint-disable-line
+  }, [showRoute, sel, hb, routeWx, tracks, tEff, layer, profiles]); // eslint-disable-line
 
   /* ---------- grid overlays ---------- */
   const gHour = hourIso(tEff);
@@ -636,7 +638,7 @@ export default function App() {
           <label><input type="checkbox" checked={exclCV} onChange={(e) => setExclCV(e.target.checked)} /> Exclude boats via Cape Verde</label>
           <label><input type="checkbox" checked={hideNA} onChange={(e) => setHideNA(e.target.checked)} /> Hide boats that didn't attempt transatlantic</label>
         </div>
-        <div className="bscroll"><div className="boats-head"><span className="c-tog" /><span className="c-star" /><span className="c-pos">Pos</span><span className="nm">Boat</span><span className="c-dur">Duration</span><span className="c-dist">Distance</span><span className="c-last">Last report</span></div>
+        <div className="bscroll"><div className="boats-head"><span className="c-tog" /><span className="c-star" /><span className="c-pos">Pos</span><span className="nm">Boat</span><span className="c-dur">Duration</span><span className="c-dist">Distance</span></div>
         <ul className="boats" onMouseLeave={() => setHoverId(null)}>
           {list.map((b) => (
             <li key={b.id} className={`${b.sel ? 'sel' : ''} ${b.hb ? 'hbrow' : ''}`} onClick={() => jumpTo(b.id)} onMouseEnter={() => { if (window.innerWidth >= 900) setHoverId(b.id); }}>
@@ -646,7 +648,6 @@ export default function App() {
               <span className="nm">{b.name}</span>
               <span className="c-dur">{(() => { const p = profiles.get(b.id), fin = p?.finishT != null && p.finishT <= tEff; return fmtDur(((fin ? p!.finishT! : tAge) - (p?.startT ?? b.t))); })()}</span>
               <span className="c-dist">{nmFmt(cumNm.get(b.id)?.[b.i] ?? 0)} nm</span>
-              <span className={`c-last ${b.stale && !(profiles.get(b.id)?.finishT != null && profiles.get(b.id)!.finishT! <= tEff) ? 'bad' : ''}`}>{profiles.get(b.id)?.finishT != null && profiles.get(b.id)!.finishT! <= tEff ? 'finished' : fmtAgo(tAge - b.t)}</span>
             </li>
           ))}
         </ul></div>
@@ -682,7 +683,7 @@ export default function App() {
         {selBoat && selTrack ? (
           <>
             <div className="info-h">
-              <div><div className="bn">{selBoat.hb ? '★ ' : ''}{selBoat.name}</div><div className={`age ${selBoat.stale ? 'bad' : ''}`}>{selBoat.stale ? 'STALE · ' : ''}last report {fmtAgo(tAge - selBoat.t)}</div></div>
+              <div><div className="bn">{selBoat.hb ? '★ ' : ''}{selBoat.name}</div><div className={`age ${selBoat.stale && !(profiles.get(selBoat.id)?.finishT != null && profiles.get(selBoat.id)!.finishT! <= tEff) ? 'bad' : ''}`}>{(profiles.get(selBoat.id)?.finishT != null && profiles.get(selBoat.id)!.finishT! <= tEff) ? 'Finished' : selBoat.stale ? 'STALE' : ''}</div></div>
               <button className="x only-mobile" onClick={() => setDrawer(null)}>✕</button>
             </div>
             <table className="kv"><tbody>
@@ -692,7 +693,7 @@ export default function App() {
               <tr><td>Reported</td><td>{fmtLocal(selBoat.t)}</td></tr>
               <tr><td>Speed</td><td>{derived ? `${derived.sog.toFixed(1)} kn` : 'n/a'}</td></tr>
               <tr><td>Heading</td><td>{derived ? `${Math.round(derived.cog)}° ${compass(derived.cog)}` : 'n/a'}</td></tr>
-              <tr><td>Reports</td><td>{selTrack.pts.length} stored</td></tr>
+              <tr><td>Last report</td><td>{(profiles.get(selBoat.id)?.finishT != null && profiles.get(selBoat.id)!.finishT! <= tEff) ? 'finished' : fmtAgo(tAge - selBoat.t)}</td></tr>
             </tbody></table>
             <button className={`wxrep-btn ${wxOpen ? 'on' : ''}`} onClick={() => setWxOpen(!wxOpen)}>Weather report</button>
           </>
