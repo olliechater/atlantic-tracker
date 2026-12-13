@@ -891,7 +891,6 @@ function DevBlock({ title, d }: { title: string; d: Deviation | null }) {
     <>
       <div className="wx-h">{title}</div>
       <table className="kv"><tbody>
-        <tr><td>Right now</td><td>{fmtNS(d.nowC)} of it, {Math.round(d.latestS * 100)}% along the course</td></tr>
         <tr><td>Furthest off</td><td>{fmtNS(d.maxC)} at {Math.round(d.maxAtS * 100)}% (average gap {Math.round(d.meanAbsC)} nm)</td></tr>
         <tr><td>Time</td><td>{fmtGap(d.dtS)} at the same point</td></tr>
         <tr><td>Distance</td><td>{Math.round(d.sailedNm).toLocaleString()} nm vs {Math.round(d.refNm).toLocaleString()} nm ({d.sailedNm - d.refNm >= 0 ? '+' : '−'}{Math.abs(Math.round(d.sailedNm - d.refNm)).toLocaleString()} nm)</td></tr>
