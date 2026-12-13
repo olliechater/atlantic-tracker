@@ -215,10 +215,6 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
               series={[{ id: 'avg', label: 'Fleet average', color: MID, y: avg, w: 1.6, dash: '4 3' }, ...(selId ? [{ id: 'sel', label: 'Selected', color: SEL, y: sel, w: 2.2 }] : [])]} />
             {wxNow?.get(layer.id) && <RangeTbl rows={wxNow.get(layer.id)!} names={names} sel={selId} />}
           </div>))}
-        {sb && ex && <>
-          <div className="wx-h" style={{ marginTop: 14 }}>{sb.name} · conditions sailed through</div>
-          <Tbl head={['Wind kn', 'Calm', 'Strong', 'Waves m', 'Current kn']} rows={[[f1(ex.wind), `${Math.round(ex.calmPct)}%`, `${Math.round(ex.strongPct)}%`, f1(ex.wave), `${ex.helpCurrent >= 0 ? '+' : ''}${ex.helpCurrent.toFixed(2)}`]]} />
-          <div className="note">Calm = under 8 kn, strong = over 25 kn, as a share of time. Current is the push along the boat’s track (+ helping, − against).</div></>}
       </>;
     }
     return null;
