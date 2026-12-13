@@ -60,12 +60,14 @@ function RangeTbl({ rows, names, sel }: { rows: { label: string; vals: Map<strin
   if (!cols.length) return null;
   const cell = (id: string | undefined, v: number | undefined, f: (n: number) => string) => <>{sub(id ? names.get(id) ?? '–' : '–')}<br />{v != null && Number.isFinite(v) ? f(v) : '–'}</>;
   const line = (label: string, f: (c: (typeof cols)[number]) => ReactNode) => <tr key={label}><td>{label}</td>{cols.map((c) => <td key={c.r.label}>{f(c)}</td>)}</tr>;
-  return <table className="kv tight rtab"><thead><tr><th></th>{cols.map((c) => <th key={c.r.label}>{c.r.label}</th>)}</tr></thead><tbody>
-    {line('Highest', (c) => cell(c.hi[0], c.hi[1], c.r.fmt))}
-    {line('Selected', (c) => cell(sel ?? undefined, c.me, c.r.fmt))}
-    {line('Fleet average', (c) => <>{sub(`${c.a.length} boats`)}<br />{c.r.fmt(mean(c.a.map((x) => x[1])))}</>)}
-    {line('Lowest', (c) => cell(c.lo[0], c.lo[1], c.r.fmt))}
-  </tbody></table>;
+  const c0 = cols[0];
+  const lines = [
+    { k: c0.hi[1], n: 0, el: line('Highest', (c) => cell(c.hi[0], c.hi[1], c.r.fmt)) },
+    { k: c0.me ?? -Infinity, n: 1, el: line('Selected', (c) => cell(sel ?? undefined, c.me, c.r.fmt)) },
+    { k: mean(c0.a.map((x) => x[1])), n: 2, el: line('Fleet average', (c) => <>{sub(`${c.a.length} boats`)}<br />{c.r.fmt(mean(c.a.map((x) => x[1])))}</>) },
+    { k: c0.lo[1], n: 3, el: line('Lowest', (c) => cell(c.lo[0], c.lo[1], c.r.fmt)) },
+  ].sort((x, y) => (y.k - x.k) || (x.n - y.n)); // ranked by the first column, so the selected boat sits where it falls between highest and lowest
+  return <table className="kv tight rtab"><thead><tr><th></th>{cols.map((c) => <th key={c.r.label}>{c.r.label}</th>)}</tr></thead><tbody>{lines.map((l) => l.el)}</tbody></table>;
 }
 type StatRow = { label: string; fn: (s: WxSample[]) => number; fmt: (n: number) => string };
 /** What to measure for each weather layer over a boat's whole journey so far: totals, averages, peaks and time above a threshold, not just a single reading. */
@@ -165,7 +167,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
       if (slow) series.push({ id: 'slow', label: `Slowest boat · ${names.get(slow)}`, color: WORST, y: cl(speed.per.get(slow) ?? []), w: 1.6 });
       if (fast) series.push({ id: 'fast', label: `Fastest boat · ${names.get(fast)}`, color: BEST, y: cl(speed.per.get(fast) ?? []), w: 1.6 });
       if (selId) series.push({ id: 'sel', label: `Selected boat · ${selName}`, color: SEL, y: cl(speed.per.get(selId) ?? []), w: 2.4 });
-      const rows = [...new Set([fast, slow, selId].filter((x): x is string => !!x))];
+      const kn0 = new Map(ranked.map((r) => [r.id, r.kn])), rows = [...new Set([fast, slow, selId].filter((x): x is string => !!x))].sort((a, b) => (kn0.get(b) ?? -1) - (kn0.get(a) ?? -1)); // ordered by the first data column, average speed
       const tag = (id: string) => [id === fast ? 'fastest' : '', id === slow ? 'slowest' : '', id === selId ? 'selected' : ''].filter(Boolean).join(' / ');
       return <>
         <div className="note">Average speed over each 6 hours, from the distance between consecutive reports. Fastest and slowest are by average speed over everything sailed so far.</div>
@@ -187,7 +189,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
         ...(selId ? [{ id: 'sel', label: `Selected Boat ${selName} Mileage`, color: SEL, w: 2.6, y: keys.map((t) => days.get(selId)?.find((x) => x.t === t)?.nm ?? null) }] : [])];
       const total = new Map(el.map((b) => [b.id, legs(b.pts.filter((p) => p[0] <= tq)).reduce((a, l) => a + l.nm, 0)] as [string, number])), order = [...total].sort((a, b) => b[1] - a[1]);
       const most = order[0]?.[0], least = order.length > 1 ? order[order.length - 1][0] : undefined;
-      const rows = [...new Set([most, least, selId].filter((x): x is string => !!x))];
+      const rows = [...new Set([most, least, selId].filter((x): x is string => !!x))].sort((a, b) => (total.get(b) ?? -1) - (total.get(a) ?? -1)); // ordered by the first data column, total distance
       const tag = (id: string) => [id === most ? 'most' : '', id === least ? 'least' : '', id === selId ? 'selected' : ''].filter(Boolean).join(' / ');
       return <>
         <div className="note">Nautical miles sailed in each ship’s day (12:00 to 12:00 UTC), complete days only. A leg’s distance is shared across days by time.</div>
