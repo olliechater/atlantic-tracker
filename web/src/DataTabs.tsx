@@ -104,7 +104,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
   // Every analysis stops at the boat's finish: whatever it does moored up afterwards (0 nm days, 0 kn legs, mooring weather) is not part of the race.
   const el = useMemo(() => (profiles && tab !== 'Route' ? eligible(tracks, profiles, nowS, false).map((t) => {
     const ft = profiles.get(t.id)?.finishT; if (ft == null) return t;
-    const k = t.pts.findIndex((p) => p[0] > ft); return k < 0 ? t : { ...t, pts: t.pts.slice(0, k + 1) };
+    const k = t.pts.findIndex((p) => p[0] > ft); return k < 0 ? t : { ...t, pts: t.pts.slice(0, Math.max(2, k)) };
   }) : []), [tracks, profiles, nowS, tab]);
   const names = useMemo(() => new Map(tracks.map((t) => [t.id, t.name])), [tracks]);
   const selId = masterId && el.some((t) => t.id === masterId) ? masterId : null;
@@ -171,7 +171,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
         <div className="note">Average speed over each 6 hours, from the distance between consecutive reports. Fastest and slowest are by average speed over everything sailed so far.</div>
         <Chart xs={xs} series={series} xFmt={fmtDay} yFmt={(v) => v.toFixed(0)} now={tq} />
         <Key items={series.map((s) => ({ label: s.label, color: s.color, dash: !!s.dash }))} />{noSel}
-        <Tbl head={['Boat', 'Avg kn', 'Fastest leg', 'Slowest leg']} rows={rows.map((id) => { const b = tracks.find((t) => t.id === id)!, p = b.pts.filter((x) => x[0] <= tq), L = legs(p), e = extremeLegs(p), d = L.reduce((s, l) => s + l.nm, 0), t = L.length ? p[p.length - 1][0] - p[0][0] : 0;
+        <Tbl head={['Boat', 'Avg kn', 'Fastest leg', 'Slowest leg']} rows={rows.map((id) => { const b = (el.find((t) => t.id === id) ?? tracks.find((t) => t.id === id))!, p = b.pts.filter((x) => x[0] <= tq), L = legs(p), e = extremeLegs(p), d = L.reduce((s, l) => s + l.nm, 0), t = L.length ? p[p.length - 1][0] - p[0][0] : 0;
           return [<span style={{ color: id === selId ? SEL : id === fast ? BEST : WORST }}>{names.get(id)} <small style={{ opacity: 0.6 }}>{tag(id)}</small></span>, f1(t ? d / (t / 3600) : null), e ? `${f1(e.fast.kn)} kn · ${fmtDay(e.fast.t)}` : '–', e ? `${f1(e.slow.kn)} kn · ${fmtDay(e.slow.t)}` : '–']; })} />
       </>;
     }
@@ -202,7 +202,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
     if (tab === 'Weather') {
       if (!rws) return <div className="note">Loading route weather…</div>;
       if (!wx) return <div className="note">Nothing to plot yet.</div>;
-      const sb = selId ? tracks.find((t) => t.id === selId) : null, ex = sb ? exposure(sb.pts, rws.get(sb.id), tq) : null;
+      const sb = selId ? (el.find((t) => t.id === selId) ?? tracks.find((t) => t.id === selId)) : null, ex = sb ? exposure(sb.pts, rws.get(sb.id), tq) : null;
       return <>
         <div className="note">Forecast-model values at each boat’s position, not measured on the boat. Charts show the whole race, with the dashed line at the timeline. The tables under each chart cover each boat’s journey up to the timeline (or its finish).</div>
         <Key items={[{ label: 'Lowest to highest of any boat', color: 'rgba(79,195,247,.9)', box: true }, { label: 'Fleet average', color: MID, dash: true }, ...(selId ? [{ label: `Selected boat · ${selName}`, color: SEL }] : [])]} />{noSel}
