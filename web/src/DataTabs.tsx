@@ -106,7 +106,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
   // Every analysis stops at the boat's finish: whatever it does moored up afterwards (0 nm days, 0 kn legs, mooring weather) is not part of the race.
   const el = useMemo(() => (profiles && tab !== 'Route' ? eligible(tracks, profiles, nowS, false).map((t) => {
     const ft = profiles.get(t.id)?.finishT; if (ft == null) return t;
-    const k = t.pts.findIndex((p) => p[0] > ft); return k < 0 ? t : { ...t, pts: t.pts.slice(0, Math.max(2, k)) };
+    const k = t.pts.findIndex((p) => p[0] > ft + 1); return k < 0 ? t : { ...t, pts: t.pts.slice(0, Math.max(2, k)) };
   }) : []), [tracks, profiles, nowS, tab]);
   const names = useMemo(() => new Map(tracks.map((t) => [t.id, t.name])), [tracks]);
   const selId = masterId && el.some((t) => t.id === masterId) ? masterId : null;

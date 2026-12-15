@@ -6,6 +6,7 @@ export interface TrackLite { id: string; name: string; pts: Fix[] }
 export const START = { lat: 28.14, lon: -15.43 }; // Las Palmas
 export const FINISH = { lat: 14.08, lon: -60.96 }; // Rodney Bay
 export const FINISH_RADIUS_NM = 12;
+export const FINISH_WINDOW_S = 24 * 3600;
 export const CV_RADIUS_NM = 60;
 export const CAPE_VERDE: [number, number][] = [[16.75, -22.93], [16.1, -22.8], [15.2, -23.2], [15.05, -23.6], [14.9, -24.4], [16.6, -24.3], [16.85, -25.0], [17.0, -25.2]];
 export const GRID = 160; // samples along the course
@@ -42,17 +43,18 @@ export const isNonStarter = (name: string) => nonStarterSet.has(norm(name));
 export function profileOf(pts: Fix[]): Profile {
   const c: (number | null)[] = new Array(GRID).fill(null), t: (number | null)[] = new Array(GRID).fill(null);
   const fr = pts.map((p) => ({ ...frame(p[1], p[2]), t: p[0], xy: toNm(p[1], p[2]) }));
-  let maxS = -Infinity, j = 0, finishT: number | null = null, viaCV = false;
+  let maxS = -Infinity, j = 0, viaCV = false, enterT: number | null = null, best: { d: number; t: number } | null = null;
   const reach = fr.reduce((m, f) => Math.max(m, f.s), 0);
   const cv = CAPE_VERDE.map((p) => toNm(p[0], p[1]));
   for (let k = 0; k < fr.length; k++) {
     if (!viaCV) for (const q of cv) if (dist(fr[k].xy, q) <= CV_RADIUS_NM) { viaCV = true; break; }
     if (k > 0) {
       const a = fr[k - 1], b = fr[k];
-      if (finishT == null) { // closest approach of this leg to the finish point
+      { // closest approach of this leg to the finish point. The boat is "in St Lucia" at its closest approach in the day after it first comes within the finish radius (not when it first enters the radius, which is still miles out).
         const dx = b.xy[0] - a.xy[0], dy = b.xy[1] - a.xy[1], L2 = dx * dx + dy * dy;
         const f = L2 > 0 ? Math.min(1, Math.max(0, ((F[0] - a.xy[0]) * dx + (F[1] - a.xy[1]) * dy) / L2)) : 0;
-        if (dist([a.xy[0] + f * dx, a.xy[1] + f * dy], F) <= FINISH_RADIUS_NM) finishT = a.t + f * (b.t - a.t);
+        const dd = dist([a.xy[0] + f * dx, a.xy[1] + f * dy], F), tc = a.t + f * (b.t - a.t);
+        if (dd <= FINISH_RADIUS_NM && (enterT == null || tc <= enterT + FINISH_WINDOW_S)) { if (enterT == null) enterT = tc; if (!best || dd < best.d) best = { d: dd, t: tc }; }
       }
       if (b.s > maxS) { // fill every grid sample this leg first reaches
         const lo = Math.max(maxS, a.s);
@@ -67,8 +69,8 @@ export function profileOf(pts: Fix[]): Profile {
         maxS = b.s;
       }
     } else { maxS = fr[0].s; if (fr[0].s <= 0) { c[0] = fr[0].c; t[0] = fr[0].t; j = 1; } }
-    if (finishT != null && j >= GRID) break;
   }
+  const finishT: number | null = best ? best.t : null;
   return { c, t, finishT, viaCV, startT: pts.length ? pts[0][0] : 0, maxS: reach, lastS: fr.length ? fr[fr.length - 1].s : 0 };
 }
 

@@ -44,7 +44,7 @@ export default function App() {
   const profiles = useMemo(() => new Map(allTracks.map((t) => [t.id, profileOf(t.pts)] as [string, Profile])), [allTracks]);
   // The race ends when a boat arrives in St Lucia (first report after crossing the finish). Everything about the race stops there; what a boat does afterwards is post-race sailing, shown only when asked for.
   const [postRace, setPostRace] = useState(() => { try { return localStorage.getItem('postrace1') === '1'; } catch { return false; } });
-  const raceTracks = useMemo(() => allTracks.map((t) => { const ft = profiles.get(t.id)?.finishT; if (ft == null) return t; const k = t.pts.findIndex((q) => q[0] > ft); return k < 0 ? t : { ...t, pts: t.pts.slice(0, k + 1) }; }), [allTracks, profiles]);
+  const raceTracks = useMemo(() => allTracks.map((t) => { const ft = profiles.get(t.id)?.finishT; if (ft == null) return t; const k = t.pts.findIndex((q) => q[0] >= ft - 1); return k < 0 ? t : { ...t, pts: t.pts.slice(0, k + 1) }; }), [allTracks, profiles]); // up to the report at (or just after) the closest approach
   const tracks = postRace ? allTracks : raceTracks;
   const [journey, setJourney] = useState<Journey[]>([]);
   const [meta, setMeta] = useState<GridMeta | null>(null);

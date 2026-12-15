@@ -89,3 +89,13 @@ test('boats on the known non-starter list are matched whatever the spelling', ()
   assert.ok(isNonStarter('Firesong') && isNonStarter('FREE AT LAST') && isNonStarter(' free  at-last '));
   assert.equal(isNonStarter('Hummingbird'), false);
 });
+
+test('finish is the closest approach, not the first time inside the radius', () => {
+  // a boat comes in from the east at 7 kn, enters the 12 nm circle, carries on to Rodney Bay and stops there (hourly reports)
+  const pts: Fix[] = []; const t0 = 1_000_000; const dLon = 0.2;
+  for (let h = 0; h < 30; h++) { const nmToGo = Math.max(0, 200 - h * 7 * 1); pts.push([t0 + h * 3600, FINISH.lat, FINISH.lon + (nmToGo / 60) / Math.cos((FINISH.lat * Math.PI) / 180)]); }
+  const p = profileOf(pts); assert.ok(p.finishT != null);
+  const arrive = pts.findIndex((q) => Math.abs(q[2] - FINISH.lon) < 1e-9);
+  assert.ok(p.finishT! >= pts[arrive - 1][0] && p.finishT! <= pts[arrive][0] + 1, `${p.finishT} vs ${pts[arrive][0]}`);
+  void dLon;
+});
