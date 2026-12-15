@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { START, FINISH, profileOf, referenceAt, partialReferenceAt, shapeBands, attempted, isNonStarter, deviation, frame, GRID, type TrackLite, type Fix } from '../web/src/analysis.ts';
+import { START, FINISH, cleanFixes, profileOf, referenceAt, partialReferenceAt, shapeBands, attempted, isNonStarter, deviation, frame, GRID, type TrackLite, type Fix } from '../web/src/analysis.ts';
 
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
 // a synthetic boat: straight line start -> finish with an optional bulge north/south (degrees of latitude) mid-way, reporting every `step` hours

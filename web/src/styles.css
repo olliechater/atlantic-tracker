@@ -329,3 +329,8 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
 .ruler .prbg{position:absolute;inset:0;background:rgba(38,166,154,.30);pointer-events:none}
 .ruler .prbg.first{border-left:1px solid rgba(128,222,214,.8)}
 .ruler .prlab{position:absolute;left:4px;bottom:2px;font-size:10px;font-weight:700;color:#fff;background:#1f8a80;padding:0 6px;border-radius:6px;white-space:nowrap;pointer-events:none;letter-spacing:.02em;z-index:2}
+
+/* Race data button: same look as Boat Selector, top right */
+.rightcol { align-items: flex-end; }
+.iconbtn.bsel.dbtn { white-space: nowrap; }
+.iconbtn.bsel.dbtn.on { background: var(--hb); border-color: var(--hb); color: #fff; }

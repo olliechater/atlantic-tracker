@@ -634,7 +634,7 @@ export default function App() {
       </div>}
 
       <div className="rightcol">
-        <button className={`circ dbtn ${dataOpen ? 'on' : ''}`} onClick={() => { if (!dataOpen && window.innerWidth < 900) setDrawer(null); setDataOpen(!dataOpen); }} aria-label="Race data" title="Race data">Race data</button>
+        <button className={`iconbtn bsel dbtn ${dataOpen ? 'on' : ''}`} onClick={() => { if (!dataOpen && window.innerWidth < 900) setDrawer(null); setDataOpen(!dataOpen); }} aria-label="Race data" title="Race data">Race data</button>
         <button className="circ" onClick={fitFleet} aria-label="Zoom to fleet" title="Zoom to fleet">⤢</button>
       </div>
       <div className="playcol">
