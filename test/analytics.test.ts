@@ -6,6 +6,7 @@ import { legs, dailyRuns, fullDays, leaderboard, routeGroup, spreadSeries, expos
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
 function boat(id: string, bulge: number, hours: number, t0 = 1_000_000 * 0 + 43200 + 20 * DAY, n = 120): TrackLite {
   const pts: Fix[] = []; for (let i = 0; i <= n; i++) { const f = i / n; pts.push([t0 + f * hours * 3600, lerp(START.lat, FINISH.lat, f) + bulge * Math.sin(Math.PI * f), lerp(START.lon, FINISH.lon, f)]); }
+  { const l = pts[pts.length - 1]; pts.push([l[0] + 3600, l[1], l[2]]); } // moored: a second report at the same spot
   return { id, name: id, pts };
 }
 const profs = (ts: TrackLite[]) => new Map(ts.map((t) => [t.id, profileOf(t.pts)]));

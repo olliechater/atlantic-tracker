@@ -7,6 +7,7 @@ const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
 function boat(id: string, bulge: number, hours: number, t0 = 1_000_000): TrackLite {
   const pts: Fix[] = []; const n = 60;
   for (let i = 0; i <= n; i++) { const f = i / n; pts.push([t0 + f * hours * 3600, lerp(START.lat, FINISH.lat, f) + bulge * Math.sin(Math.PI * f), lerp(START.lon, FINISH.lon, f)]); }
+  { const l = pts[pts.length - 1]; pts.push([l[0] + 3600, l[1], l[2]]); } // moored: a second report at the same spot
   return { id, name: id, pts };
 }
 const profs = (ts: TrackLite[]) => new Map(ts.map((t) => [t.id, profileOf(t.pts)]));
@@ -39,6 +40,7 @@ test('boats that pass Cape Verde are left out of the reference when asked', () =
   const a = boat('a', 0, 300);
   const via: [number, number][] = [[START.lat, START.lon], [16.5, -23.5], [FINISH.lat, FINISH.lon]]; const pts: Fix[] = [];
   for (let i = 0; i <= 80; i++) { const f = i / 80, seg = f < 0.5 ? 0 : 1, g = f < 0.5 ? f * 2 : (f - 0.5) * 2; pts.push([1_000_000 + f * 320 * 3600, lerp(via[seg][0], via[seg + 1][0], g), lerp(via[seg][1], via[seg + 1][1], g)]); }
+  { const l = pts[pts.length - 1]; pts.push([l[0] + 3600, l[1], l[2]]); }
   const south: TrackLite = { id: 's', name: 's', pts };
   const p = profs([a, south]);
   assert.equal(p.get('s')!.viaCV, true);
@@ -90,12 +92,11 @@ test('boats on the known non-starter list are matched whatever the spelling', ()
   assert.equal(isNonStarter('Hummingbird'), false);
 });
 
-test('finish is the closest approach, not the first time inside the radius', () => {
-  // a boat comes in from the east at 7 kn, enters the 12 nm circle, carries on to Rodney Bay and stops there (hourly reports)
-  const pts: Fix[] = []; const t0 = 1_000_000; const dLon = 0.2;
-  for (let h = 0; h < 30; h++) { const nmToGo = Math.max(0, 200 - h * 7 * 1); pts.push([t0 + h * 3600, FINISH.lat, FINISH.lon + (nmToGo / 60) / Math.cos((FINISH.lat * Math.PI) / 180)]); }
-  const p = profileOf(pts); assert.ok(p.finishT != null);
+test('finish = first of two or more reports at the same spot near Rodney Bay', () => {
+  const pts: Fix[] = []; const t0 = 1_000_000;
+  for (let h = 0; h < 40; h++) { const nmToGo = Math.max(0, 200 - h * 7); pts.push([t0 + h * 3600, FINISH.lat, FINISH.lon + (nmToGo / 60) / Math.cos((FINISH.lat * Math.PI) / 180)]); }
   const arrive = pts.findIndex((q) => Math.abs(q[2] - FINISH.lon) < 1e-9);
-  assert.ok(p.finishT! >= pts[arrive - 1][0] && p.finishT! <= pts[arrive][0] + 1, `${p.finishT} vs ${pts[arrive][0]}`);
-  void dLon;
+  assert.equal(profileOf(pts).finishT, pts[arrive][0]);
+  // a single report at the bay is not yet a finish, and passing by at speed is not one either
+  assert.equal(profileOf(pts.slice(0, arrive + 1)).finishT, null);
 });
