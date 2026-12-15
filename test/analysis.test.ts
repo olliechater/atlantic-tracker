@@ -100,3 +100,9 @@ test('finish = first of two or more reports at the same spot near Rodney Bay', (
   // a single report at the bay is not yet a finish, and passing by at speed is not one either
   assert.equal(profileOf(pts.slice(0, arrive + 1)).finishT, null);
 });
+
+test('cleanFixes drops bogus reports at the finish a day early', () => {
+  const t0 = 2_000_000, nearF: Fix[] = [[t0 + 6 * 3600, FINISH.lat + 0.01, FINISH.lon], [t0 + 6 * 3600 + 600, FINISH.lat, FINISH.lon]];
+  const pts: Fix[] = [[t0, 14.5, -58.3], [t0 + 4 * 3600, 14.51, -58.9], ...nearF, [t0 + 16 * 3600, 14.52, -59.4], [t0 + 20 * 3600, 14.55, -59.9]].sort((a, b) => 0) as Fix[];
+  const c = cleanFixes(pts); assert.equal(c.length, 4); assert.ok(c.every((q) => Math.abs(q[1] - FINISH.lat) > 0.3));
+});

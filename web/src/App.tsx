@@ -6,7 +6,7 @@ import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
 import DataTabs from './DataTabs';
 import type { RW } from './analytics';
-import { START, FINISH, profileOf, referenceAt, partialReferenceAt, attempted, isNonStarter, shapeBands, pathLonLat, deviation, FINISH_RADIUS_NM, GRID, type Profile, type Reference, type Deviation } from './analysis';
+import { START, FINISH, cleanFixes, profileOf, referenceAt, partialReferenceAt, attempted, isNonStarter, shapeBands, pathLonLat, deviation, FINISH_RADIUS_NM, GRID, type Profile, type Reference, type Deviation } from './analysis';
 
 const STALE_S = 8 * 3600;
 const HOUR = 3600;
@@ -104,7 +104,7 @@ export default function App() {
   const loadAll = useCallback(async () => {
     try {
       const [s, t, j] = await Promise.all([api.status(), api.tracks(), api.journey()]);
-      setStatus(s); setTracks(t.boats); setJourney(j); setErr(null);
+      setStatus(s); setTracks(t.boats.map((b) => ({ ...b, pts: cleanFixes(b.pts as any) as any }))); setJourney(j); setErr(null);
     } catch (e: any) { setErr(String(e?.message ?? e)); }
   }, []);
   useEffect(() => { loadAll(); loadMeta(); }, [loadAll, loadMeta]);

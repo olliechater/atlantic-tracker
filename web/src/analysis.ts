@@ -1,6 +1,20 @@
 // Route analysis: how each boat's path compares with the average and the fastest finisher, measured in a course frame.
 // Everything here uses only reported fixes (straight lines between consecutive reports), never predicted positions.
 export type Fix = [number, number, number]; // [unix seconds, lat, lon]
+/** Drops impossible fixes (the tracker sometimes injects a pair of bogus reports at the finish a day before a boat gets there): a fix that implies more than MAX_KN from the last good one is skipped; after 6 skips in a row the next fix is trusted. */
+export const MAX_KN = 25;
+export function cleanFixes<T extends [number, number, number]>(pts: T[]): T[] {
+  const out: T[] = []; let skips = 0;
+  for (const p of pts) {
+    const l = out[out.length - 1];
+    if (l) {
+      const dt = Math.max(60, p[0] - l[0]) / 3600, nm = dist(toNm(l[1], l[2]), toNm(p[1], p[2]));
+      if (nm / dt > MAX_KN && skips < 6) { skips++; continue; }
+    }
+    skips = 0; out.push(p);
+  }
+  return out;
+}
 export interface TrackLite { id: string; name: string; pts: Fix[] }
 
 export const START = { lat: 28.14, lon: -15.43 }; // Las Palmas
