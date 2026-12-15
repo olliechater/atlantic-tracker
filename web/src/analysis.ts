@@ -6,7 +6,7 @@ export interface TrackLite { id: string; name: string; pts: Fix[] }
 export const START = { lat: 28.14, lon: -15.43 }; // Las Palmas
 export const FINISH = { lat: 14.08, lon: -60.96 }; // Rodney Bay
 export const FINISH_RADIUS_NM = 3;
-export const FINISH_SAME_SPOT_NM = 1;
+export const FINISH_SAME_SPOT_NM = 0.3;
 export const CV_RADIUS_NM = 60;
 export const CAPE_VERDE: [number, number][] = [[16.75, -22.93], [16.1, -22.8], [15.2, -23.2], [15.05, -23.6], [14.9, -24.4], [16.6, -24.3], [16.85, -25.0], [17.0, -25.2]];
 export const GRID = 160; // samples along the course
