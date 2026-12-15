@@ -222,7 +222,7 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
 
   return (
     <>
-      <div className="info-h"><div className="bn">Data</div><button className="x" onClick={onClose} aria-label="Close">✕</button></div>
+      <div className="info-h"><div className="bn">Race data</div><button className="x" onClick={onClose} aria-label="Close">✕</button></div>
       <div className="dtabs">{TABS.map((t) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t}</button>)}</div>
       <div className="dbody">{body}</div>
     </>

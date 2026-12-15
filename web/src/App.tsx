@@ -40,7 +40,12 @@ function lastAtOrBefore(pts: [number, number, number][], t: number) {
 export default function App() {
   const mapRef = useRef<MapHandle>(null);
   const [status, setStatus] = useState<Status | null>(null);
-  const [tracks, setTracks] = useState<Track[]>([]);
+  const [allTracks, setTracks] = useState<Track[]>([]);
+  const profiles = useMemo(() => new Map(allTracks.map((t) => [t.id, profileOf(t.pts)] as [string, Profile])), [allTracks]);
+  // The race ends when a boat arrives in St Lucia (first report after crossing the finish). Everything about the race stops there; what a boat does afterwards is post-race sailing, shown only when asked for.
+  const [postRace, setPostRace] = useState(() => { try { return localStorage.getItem('postrace1') === '1'; } catch { return false; } });
+  const raceTracks = useMemo(() => allTracks.map((t) => { const ft = profiles.get(t.id)?.finishT; if (ft == null) return t; const k = t.pts.findIndex((q) => q[0] > ft); return k < 0 ? t : { ...t, pts: t.pts.slice(0, k + 1) }; }), [allTracks, profiles]);
+  const tracks = postRace ? allTracks : raceTracks;
   const [journey, setJourney] = useState<Journey[]>([]);
   const [meta, setMeta] = useState<GridMeta | null>(null);
   const [wxSrc, setWxSrc] = useState<'om' | 'noaa'>(() => { wxSource.v = 'noaa'; return 'noaa'; });
@@ -214,8 +219,8 @@ export default function App() {
       const dy = lat - tr.pts[k][1], dx = (lon - tr.pts[k][2]) * Math.cos((lat * Math.PI) / 180);
       if (Math.hypot(dx, dy) * 60 >= 0.3) { hdg = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360; break; }
     }
-    return { id: tr.id, name: tr.name, lat, lon, t, stale: tAge - t > STALE_S, hb: tr.id === hb?.id, sel: tr.id === sel, hdg, i };
-  }).filter((x): x is NonNullable<typeof x> => !!x), [tracks, tEff, tAge, hb, sel]);
+    return { id: tr.id, name: tr.name, lat, lon, t, stale: tAge - t > STALE_S && !(profiles.get(tr.id)?.finishT != null && profiles.get(tr.id)!.finishT! <= tEff), hb: tr.id === hb?.id, sel: tr.id === sel, hdg, i };
+  }).filter((x): x is NonNullable<typeof x> => !!x), [tracks, tEff, tAge, hb, sel, profiles]);
   // Which boats are drawn on the map: the toggle switches in the boat selector (Hummingbird on by default), or everyone with "Show all boats".
   const [shown, setShown] = useState<string[] | null>(null);
   const master0 = sel ?? hb?.id ?? null;
@@ -230,11 +235,10 @@ export default function App() {
   // Route analysis (Data panel): average / fastest path of the boats that have finished by the timeline time.
   const [anaShape, setAnaShape] = useState(true), [anaAvg, setAnaAvg] = useState(true), [anaFast, setAnaFast] = useState(true);
   const [exclCV, setExclCV] = useState(true), [hideNA, setHideNA] = useState(true); // Boat Selector filters: boats via Cape Verde, boats that never really set off
-  const profiles = useMemo(() => new Map(tracks.map((t) => [t.id, profileOf(t.pts)] as [string, Profile])), [tracks]);
   // Boats filtered out by the Boat Selector checkboxes. They leave the map, the list and every Data chart (the selected boat itself always stays on the map).
   const filteredOut = useMemo(() => new Set(tracks.filter((t) => { const p = profiles.get(t.id); return (exclCV && p?.viaCV) || (hideNA && (!attempted(p) || isNonStarter(t.name))); }).map((t) => t.id)), [tracks, profiles, exclCV, hideNA]);
   const cvHide = useMemo(() => { const s = new Set(filteredOut); if (master0) s.delete(master0); return s; }, [filteredOut, master0]);
-  const dataTracks = useMemo(() => tracks.filter((t) => !filteredOut.has(t.id) && (showFleetSel || shownSet.has(t.id))), [tracks, filteredOut, showFleetSel, shownSet]);
+  const dataTracks = useMemo(() => raceTracks.filter((t) => !filteredOut.has(t.id) && (showFleetSel || shownSet.has(t.id))), [raceTracks, filteredOut, showFleetSel, shownSet]);
   // Route analysis: the boats that have finished; before anyone has, every boat on the water plus the three furthest along.
   const anaRef = useMemo(() => (dataOpen ? referenceAt(dataTracks, profiles, tEff, false) ?? partialReferenceAt(dataTracks, profiles, tEff) : null), [dataOpen, profiles, dataTracks, tEff]);
   // The purple bounds always cover every boat on the water (after the Boat Selector filters), finished or not.
@@ -249,13 +253,21 @@ export default function App() {
 
   // The master boat (Hummingbird at launch, or whichever boat you click) gets the thick line; every boat is treated the same.
   const hbTrack = useMemo<[number, number][]>(() => {
-    const t = master ? tracks.find((x) => x.id === master) : null;
+    const t = master ? raceTracks.find((x) => x.id === master) : null;
     if (!t || !isShown(t.id)) return [];
     return t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo]);
-  }, [tracks, master, tEff, shownSet, showFleet, cvHide]); // eslint-disable-line
+  }, [raceTracks, master, tEff, shownSet, showFleet, cvHide]); // eslint-disable-line
   const otherTracks = useMemo<[number, number][][]>(() => {
-    return tracks.filter((t) => t.id !== master && isShown(t.id)).map((t) => t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo])).filter((t) => t.length > 1);
-  }, [tracks, master, shownSet, showFleet, cvHide, Math.floor(tEff / 1800)]); // eslint-disable-line
+    return raceTracks.filter((t) => t.id !== master && isShown(t.id)).map((t) => t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo])).filter((t) => t.length > 1);
+  }, [raceTracks, master, shownSet, showFleet, cvHide, Math.floor(tEff / 1800)]); // eslint-disable-line
+  // Post-race sailing (after the boat reached St Lucia), drawn dashed beyond the race route.
+  const postParts = useMemo(() => {
+    const none = { master: [] as [number, number][], others: [] as [number, number][][] };
+    if (!postRace) return none;
+    const part = (t: Track): [number, number][] => { const rt = raceTracks.find((x) => x.id === t.id); if (!rt || rt.pts.length >= t.pts.length) return []; const a = rt.pts.length - 1, b = lastAtOrBefore(t.pts, tEff); return b > a ? t.pts.slice(a, b + 1).map(([, la, lo]): [number, number] => [la, lo]) : []; };
+    const mt = master ? allTracks.find((t) => t.id === master) : null;
+    return { master: mt && isShown(mt.id) ? part(mt) : [], others: allTracks.filter((t) => t.id !== master && isShown(t.id)).map(part).filter((l) => l.length > 1) };
+  }, [postRace, allTracks, raceTracks, master, shownSet, showFleet, cvHide, Math.floor(tEff / 1800)]); // eslint-disable-line
 
   const jIdx = useMemo(() => { let r = -1; for (let i = 0; i < journey.length; i++) { if (Date.parse(journey[i].ts_utc) / 1000 <= tEff) r = i; else break; } return r; }, [journey, tEff]);
   const route: RoutePt[] = useMemo(() => {
@@ -319,12 +331,12 @@ export default function App() {
   }, [wxRepId, hb, journey, profiles, routeWx, tEff]);
   const selGrad = useMemo(() => {
     if (!showRoute || !sel || sel === hb?.id || !routeWx) return null;
-    const tr = tracks.find((x) => x.id === sel), rw = routeWx.boats[sel]; if (!tr || !rw) return null;
+    const tr = raceTracks.find((x) => x.id === sel), rw = routeWx.boats[sel]; if (!tr || !rw) return null;
     const vals = rw.v[layer.v]; const reps: { t: number; v: number | null }[] = [];
     const ftS = profiles.get(sel)?.finishT ?? Infinity;
     for (let k = 0; k < rw.t.length && rw.t[k] <= Math.min(tEff, ftS); k++) reps.push({ t: rw.t[k], v: vals && vals[k] != null ? (layer.xf ? layer.xf(vals[k]!) : vals[k]) : null });
     return gradFor(tr.pts, tEff, reps);
-  }, [showRoute, sel, hb, routeWx, tracks, tEff, layer, profiles]); // eslint-disable-line
+  }, [showRoute, sel, hb, routeWx, raceTracks, tEff, layer, profiles]); // eslint-disable-line
 
   /* ---------- grid overlays ---------- */
   const gHour = hourIso(tEff);
@@ -517,11 +529,12 @@ export default function App() {
     return { sog: haversineNm([a[1], a[2]], [b[1], b[2]]) / hrs, cog: bearing([a[1], a[2]], [b[1], b[2]]), hrs };
   }, [selBoat, selTrack]);
   // Per-boat distance sailed (sum of straight lines between consecutive reports), cumulative so any replay time is a lookup.
+  const distAt = (id: string, i: number) => { const c = cumNm.get(id); return c ? c[Math.min(i, c.length - 1)] ?? 0 : 0; }; // race distance: stops at the finish even when post-race sailing is shown
   const cumNm = useMemo(() => {
     const m = new Map<string, number[]>();
-    for (const t of tracks) { const c = new Array<number>(t.pts.length); let d = 0; for (let k = 0; k < t.pts.length; k++) { if (k) d += haversineNm([t.pts[k - 1][1], t.pts[k - 1][2]], [t.pts[k][1], t.pts[k][2]]); c[k] = d; } m.set(t.id, c); }
+    for (const t of raceTracks) { const c = new Array<number>(t.pts.length); let d = 0; for (let k = 0; k < t.pts.length; k++) { if (k) d += haversineNm([t.pts[k - 1][1], t.pts[k - 1][2]], [t.pts[k][1], t.pts[k][2]]); c[k] = d; } m.set(t.id, c); }
     return m;
-  }, [tracks]);
+  }, [raceTracks]);
   // Favourites sit at the top of the boat selector. Hummingbird is a favourite until you un-star it.
   const [favs, setFavs] = useState<string[] | null>(() => { try { const v = localStorage.getItem('favs1'); return v ? JSON.parse(v) : null; } catch { return null; } });
   const favSet = useMemo(() => new Set(favs ?? (hb ? [hb.id] : [])), [favs, hb]);
@@ -539,7 +552,7 @@ export default function App() {
   const durSecOf = (id: string, lastT: number) => { const p = profiles.get(id); if (!p) return 0; const fin = p.finishT != null && p.finishT <= tEff; return (fin ? p.finishT! : tAge) - (p.startT ?? lastT); };
   const list = useMemo(() => {
     const rk = (id: string) => { const x = standings.get(id); return x?.status === 'FIN' ? x.pos! : x?.status === 'DNF' ? 2e6 : 1e6; };
-    const key = (b: (typeof fleetAt)[number]) => (sortBy.k === 'pos' ? rk(b.id) : sortBy.k === 'dur' ? durSecOf(b.id, b.t) : sortBy.k === 'dist' ? cumNm.get(b.id)?.[b.i] ?? 0 : 0);
+    const key = (b: (typeof fleetAt)[number]) => (sortBy.k === 'pos' ? rk(b.id) : sortBy.k === 'dur' ? durSecOf(b.id, b.t) : sortBy.k === 'dist' ? distAt(b.id, b.i) : 0);
     return fleetAt.filter((b) => (b.id === sel || !filteredOut.has(b.id)) && b.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => {
       const f = Number(favSet.has(b.id)) - Number(favSet.has(a.id)); if (f) return f;
       const c = sortBy.k === 'name' ? a.name.localeCompare(b.name) : key(a) - key(b); if (c) return c * sortBy.dir;
@@ -607,7 +620,7 @@ export default function App() {
       {splash && <div className="splash"><div className="sp-t">Atlantic Race Tracker</div><div className="sp-s">Loading satellite clouds…</div>
         <div className="sp-bar"><i style={{ width: `${Math.round((100 * pre.done) / pre.total)}%` }} /></div>
         <div className="sp-n">{pre.done} / {pre.total} pictures</div><button className="sp-skip" onClick={() => setSkipSplash(true)}>Skip</button></div>}
-      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet} selTrack={[]} ana={anaOverlay} hbTrack={hbTrack} hbGrad={master === hb?.id ? hbGrad : selGrad} selGrad={null} allTracks={otherTracks}
+      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet} selTrack={[]} ana={anaOverlay} hbTrack={hbTrack} postMaster={postParts.master} postOthers={postParts.others} hbGrad={master === hb?.id ? hbGrad : selGrad} selGrad={null} allTracks={otherTracks}
         route={route} showRoute={showRoute} layer={layer} grid={fineRain ? fineRain.grid : g} scalar={fineRain ? fineRain.values : scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
         pressure={gd?.pressure_hpa ?? null} pressureGrid={g} showIsobars={isobars && gridAvailable} dirArrows={arrows}
         windField={gridAvailable ? windField : null} currentField={gridAvailable ? currentField : null}
@@ -621,7 +634,7 @@ export default function App() {
       </div>}
 
       <div className="rightcol">
-        <button className={`circ dbtn ${dataOpen ? 'on' : ''}`} onClick={() => { if (!dataOpen && window.innerWidth < 900) setDrawer(null); setDataOpen(!dataOpen); }} aria-label="Data" title="Data gathered on the race">Data</button>
+        <button className={`circ dbtn ${dataOpen ? 'on' : ''}`} onClick={() => { if (!dataOpen && window.innerWidth < 900) setDrawer(null); setDataOpen(!dataOpen); }} aria-label="Race data" title="Race data">Race data</button>
         <button className="circ" onClick={fitFleet} aria-label="Zoom to fleet" title="Zoom to fleet">⤢</button>
       </div>
       <div className="playcol">
@@ -645,6 +658,7 @@ export default function App() {
         <div className="opts">
           <label><input type="checkbox" checked={showFleetSel} onChange={(e) => setShowFleet(e.target.checked)} /> Show all boats</label>
           <label><input type="checkbox" checked={exclCV} onChange={(e) => setExclCV(e.target.checked)} /> Exclude boats via Cape Verde</label>
+          <label><input type="checkbox" checked={postRace} onChange={(e) => { setPostRace(e.target.checked); try { localStorage.setItem('postrace1', e.target.checked ? '1' : '0'); } catch { /* ignore */ } }} /> View post-race sailing</label>
           <label><input type="checkbox" checked={hideNA} onChange={(e) => setHideNA(e.target.checked)} /> Hide boats that didn't attempt transatlantic</label>
         </div>
         <div className="boats-head"><span className="c-tog" /><span className="c-star" />{([['pos', 'Pos', 'c-pos'], ['name', 'Boat', 'nm'], ['dur', 'Duration', 'c-dur'], ['dist', 'Distance', 'c-dist']] as const).map(([k, l, c]) => <button key={k} className={`${c} hsort ${sortBy.k === k ? 'on' : ''}`} onClick={() => clickSort(k)}>{l}{sortBy.k === k ? (sortBy.dir === 1 ? ' ▲' : ' ▼') : ''}</button>)}</div>
@@ -656,7 +670,7 @@ export default function App() {
               <span className={`c-pos ${standings.get(b.id)?.status === 'DNF' ? 'dnf' : ''}`}>{standings.get(b.id)?.status === 'FIN' ? standings.get(b.id)!.pos : standings.get(b.id)?.status}</span>
               <span className="nm">{b.name}</span>
               <span className="c-dur">{(() => { const p = profiles.get(b.id), fin = p?.finishT != null && p.finishT <= tEff; return fmtDur(((fin ? p!.finishT! : tAge) - (p?.startT ?? b.t))); })()}</span>
-              <span className="c-dist">{nmFmt(cumNm.get(b.id)?.[b.i] ?? 0)} nm</span>
+              <span className="c-dist">{nmFmt(distAt(b.id, b.i))} nm</span>
             </li>
           ))}
         </ul>
@@ -722,7 +736,7 @@ export default function App() {
       <section className={`datap ${dataOpen ? 'open' : ''}`}>
         <DataTabs tracks={dataTracks} profiles={profiles} tEff={tEff} nowS={nowS} masterId={master} rws={rwsAll}
           onPick={(id) => setSel(id)} onClose={() => setDataOpen(false)}
-          route={<AnalysisPanel hideHead tracks={tracks} profiles={profiles} reference={anaRef} bounds={anaBounds} masterId={master} tEff={tEff}
+          route={<AnalysisPanel hideHead tracks={raceTracks} profiles={profiles} reference={anaRef} bounds={anaBounds} masterId={master} tEff={tEff}
           opts={{ shape: anaShape, avg: anaAvg, fast: anaFast }} setOpts={{ shape: setAnaShape, avg: setAnaAvg, fast: setAnaFast }}
           onClose={() => setDataOpen(false)} />} />
       </section>
@@ -734,7 +748,7 @@ export default function App() {
           const g = status?.gridRefresh; const r = refreshing && g ? { d: g.done, t: g.total, l: 'Fetching weather from Open-Meteo' } : { d: wxLoad!.done, t: wxLoad!.total, l: 'Loading weather' };
           return <div className="tl-prog" role="progressbar" aria-valuemin={0} aria-valuemax={r.t} aria-valuenow={r.d}><div className="fill" style={{ width: `${Math.max(3, (r.d / Math.max(r.t, 1)) * 100)}%` }} /><span>{r.l} · {r.d}/{r.t}</span></div>;
         })()}
-        <TimeStrips tMin={tMin} tMax={tMax} tEff={tEff} nowS={nowS} pings={fixTimes}
+        <TimeStrips tMin={tMin} tMax={tMax} tEff={tEff} nowS={nowS} postFrom={postRace && master ? profiles.get(master)?.finishT ?? null : null} pings={fixTimes}
           onPick={(t) => { setPlaying(false); setT(Math.min(Math.max(t, tMin), tMax)); }} />
         {tEff > nowS && <div className="tl-note">Forecast: model weather.{savedView.current ? ' Satellite has no forecast, so the model colour map is showing.' : ''} Boats stay at last report, never predicted.</div>}
       </footer>
@@ -807,7 +821,7 @@ function SnapStrip({ n, stride, sel, onSel, render, className, gap = 6, bare }: 
   );
 }
 
-function TimeStrips({ tMin, tMax, tEff, nowS, onPick }: { tMin: number; tMax: number; tEff: number; nowS: number; pings?: number[]; onPick(t: number): void }) {
+function TimeStrips({ tMin, tMax, tEff, nowS, postFrom, onPick }: { tMin: number; tMax: number; tEff: number; nowS: number; postFrom?: number | null; pings?: number[]; onPick(t: number): void }) {
   const off = tzOff(nowS); // device timezone (fixed at the current offset)
   const dayStart = (t: number) => Math.floor((t + off) / DAY) * DAY - off;
   const d0 = dayStart(tMin), nDays = Math.floor((dayStart(tMax) - d0) / DAY) + 1;
@@ -826,7 +840,8 @@ function TimeStrips({ tMin, tMax, tEff, nowS, onPick }: { tMin: number; tMax: nu
           render={(i) => {
             const a = h0 + i * step, dt = new Date((a + off) * 1000), hr = dt.getUTCHours(), big = hr % 4 === 0, now = nowS >= a && nowS < a + step;
             const fc = a >= nowS, first = fc && a - step < nowS;
-            return <>{fc && <i className={`fcbg${first ? ' first' : ''}`} />}{first && <span className="fclab">Forecast ▸</span>}<i className={`tk ${big ? 'big' : 'small'}${now ? ' isnow' : ''}`} />{big && <span className="tl">{String(hr).padStart(2, '0')}:00</span>}</>;
+            const pr = postFrom != null && a + step > postFrom, prFirst = pr && a <= postFrom; // the selected boat's post-race sailing
+            return <>{pr && <i className={`prbg${prFirst ? ' first' : ''}`} />}{prFirst && <span className="prlab">Post-race ▸</span>}{fc && <i className={`fcbg${first ? ' first' : ''}`} />}{first && <span className="fclab">Forecast ▸</span>}<i className={`tk ${big ? 'big' : 'small'}${now ? ' isnow' : ''}`} />{big && <span className="tl">{String(hr).padStart(2, '0')}:00</span>}</>;
           }} />
         <div className="rmark" />
       </div>
