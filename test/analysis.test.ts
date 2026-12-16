@@ -106,3 +106,8 @@ test('cleanFixes drops bogus reports at the finish a day early', () => {
   const pts: Fix[] = [[t0, 14.5, -58.3], [t0 + 4 * 3600, 14.51, -58.9], ...nearF, [t0 + 16 * 3600, 14.52, -59.4], [t0 + 20 * 3600, 14.55, -59.9]].sort((a, b) => 0) as Fix[];
   const c = cleanFixes(pts); assert.equal(c.length, 4); assert.ok(c.every((q) => Math.abs(q[1] - FINISH.lat) > 0.3));
 });
+
+test('cleanFixes keeps a jump that is never undone', () => {
+  const t0 = 3_000_000; const pts: Fix[] = [[t0, 16.9, -25], [t0 + 3600, 16.9, -25], [t0 + 24 * 3600, 38.77, -9.14]];
+  assert.equal(cleanFixes(pts).length, 3);
+});

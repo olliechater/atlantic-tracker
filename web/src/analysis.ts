@@ -1,17 +1,16 @@
 // Route analysis: how each boat's path compares with the average and the fastest finisher, measured in a course frame.
 // Everything here uses only reported fixes (straight lines between consecutive reports), never predicted positions.
 export type Fix = [number, number, number]; // [unix seconds, lat, lon]
-/** Drops impossible fixes (the tracker sometimes injects a pair of bogus reports at the finish a day before a boat gets there): a fix that implies more than MAX_KN from the last good one is skipped; after 6 skips in a row the next fix is trusted. */
+/** Drops impossible fixes (the tracker sometimes injects a pair of bogus reports at the finish a day before a boat gets there): a fix that implies more than MAX_KN from the last good one is skipped when a later fix (within 6) is back in line. */
 export const MAX_KN = 25;
 export function cleanFixes<T extends [number, number, number]>(pts: T[]): T[] {
-  const out: T[] = []; let skips = 0;
-  for (const p of pts) {
-    const l = out[out.length - 1];
-    if (l) {
-      const dt = Math.max(60, p[0] - l[0]) / 3600, nm = dist(toNm(l[1], l[2]), toNm(p[1], p[2]));
-      if (nm / dt > MAX_KN && skips < 6) { skips++; continue; }
-    }
-    skips = 0; out.push(p);
+  const kn = (a: T, b: T) => dist(toNm(a[1], a[2]), toNm(b[1], b[2])) / (Math.max(60, b[0] - a[0]) / 3600);
+  const out: T[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    const l = out[out.length - 1], p = pts[i];
+    // a fix is only a spike if the track later comes back in line with the last good fix; a jump that is never undone (e.g. a boat that ends up in Lisbon) is kept
+    if (l && kn(l, p) > MAX_KN) { let back = false; for (let j = i + 1; j < Math.min(pts.length, i + 7); j++) if (kn(l, pts[j]) <= MAX_KN) { back = true; break; } if (back) continue; }
+    out.push(p);
   }
   return out;
 }
@@ -49,7 +48,7 @@ export interface Profile {
 export const ATTEMPT_S = 0.05;
 export const attempted = (p: Profile | undefined) => !p || p.lastS >= ATTEMPT_S;
 /** Boats known not to have attempted the crossing, whatever their track looks like. Add a name here to have "Hide boats that didn't attempt transatlantic" hide it too. */
-export const NON_STARTERS = ['Firesong', 'Free at last'];
+export const NON_STARTERS = ['Firesong', 'Free at last', 'Salix']; // Salix finished but its tracker stopped working; add it back if an official finish time ever appears in the data
 const norm = (n: string) => n.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const nonStarterSet = new Set(NON_STARTERS.map(norm));
 export const isNonStarter = (name: string) => nonStarterSet.has(norm(name));
