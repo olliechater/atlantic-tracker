@@ -4,6 +4,7 @@ import type { Profile } from './analysis';
 import { LAYERS } from './colors';
 import { avgSpeed, dailyRuns, eligible, exposure, extremeLegs, fullDays, leaderboard, legs, mean, median, rankSeries, speedBins, wxAt, wxSamples, wxSum, wxHours, wxAvg, wxMax, wxMin, wxHoursAbove, wxLongestBelow, wxEvents, type WxSample, type RW, DAY } from './analytics';
 
+const BLUES = ['#38bdf8', '#3b82f6', '#22d3ee', '#818cf8', '#60a5fa', '#0ea5e9', '#93c5fd', '#6366f1']; // favourite boats: shades of blue
 const SEL = '#ffb300', BEST = '#4ade80', WORST = '#f87171', MID = '#9aa7b4', BOX = 'rgba(79,195,247,.24)';
 const fmtD = (t: number) => new Date(t * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
 void fmtD;
@@ -54,7 +55,7 @@ function FillChart({ render }: { render: (w: number, h: number) => ReactNode }) 
   return <div ref={wrap} style={{ minHeight: 220 }}>{render(size.w, size.h)}</div>;
 }
 const Key = ({ items }: { items: { label: string; color: string; dash?: boolean; box?: boolean }[] }) => <div className="chartkey" style={{ flexWrap: 'wrap' }}>{items.map((i) => <span key={i.label} style={{ color: i.color }}>{i.box ? '▇' : i.dash ? '┅' : '━'} {i.label}</span>)}</div>;
-function RangeTbl({ rows, names, sel }: { rows: { label: string; vals: Map<string, number>; fmt: (n: number) => string }[]; names: Map<string, string>; sel: string | null }) {
+function RangeTbl({ rows, names, sel, favs = [], favColor }: { favs?: string[]; favColor?: (id: string) => string; rows: { label: string; vals: Map<string, number>; fmt: (n: number) => string }[]; names: Map<string, string>; sel: string | null }) {
   const sub = (t: string) => <span style={{ opacity: 0.65, fontSize: 10.5 }}>{t}</span>;
   const cols = rows.map((r) => { const a = [...r.vals].filter(([, v]) => Number.isFinite(v)).sort((x, y) => y[1] - x[1]); return a.length ? { r, a, hi: a[0], lo: a[a.length - 1], me: sel ? r.vals.get(sel) : undefined } : null; }).filter((c): c is NonNullable<typeof c> => !!c);
   if (!cols.length) return null;
@@ -66,6 +67,7 @@ function RangeTbl({ rows, names, sel }: { rows: { label: string; vals: Map<strin
     { k: c0.me ?? -Infinity, n: 1, el: line('Selected', (c) => cell(sel ?? undefined, c.me, c.r.fmt)) },
     { k: mean(c0.a.map((x) => x[1])), n: 2, el: line('Fleet average', (c) => <>{sub(`${c.a.length} boats`)}<br />{c.r.fmt(mean(c.a.map((x) => x[1])))}</>) },
     { k: c0.lo[1], n: 3, el: line('Lowest', (c) => cell(c.lo[0], c.lo[1], c.r.fmt)) },
+    ...favs.map((id, i) => ({ k: c0.r.vals.get(id) ?? -Infinity, n: 4 + i, el: <tr key={'f' + id}><td style={{ color: favColor?.(id) }}>Favourite</td>{cols.map((c) => <td key={c.r.label} style={{ color: favColor?.(id) }}>{cell(id, c.r.vals.get(id), c.r.fmt)}</td>)}</tr> })),
   ].sort((x, y) => (y.k - x.k) || (x.n - y.n)); // ranked by the first column, so the selected boat sits where it falls between highest and lowest
   return <table className="kv tight rtab"><thead><tr><th></th>{cols.map((c) => <th key={c.r.label}>{c.r.label}</th>)}</tr></thead><tbody>{lines.map((l) => l.el)}</tbody></table>;
 }
@@ -96,8 +98,8 @@ type Tab = (typeof TABS)[number];
 const WX_STEP = 3 * 3600;
 const SHOWN_LAYERS = ['wind', 'rain', 'waves']; // charts shown, in this order
 
-export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, onPick, route, onClose }: {
-  tracks: Track[]; profiles: Map<string, Profile> | null; tEff: number; nowS: number; masterId: string | null;
+export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, favIds, onPick, route, onClose }: {
+  favIds: string[]; tracks: Track[]; profiles: Map<string, Profile> | null; tEff: number; nowS: number; masterId: string | null;
   rws: Map<string, RW> | null; onPick(id: string): void; route: ReactNode; onClose(): void;
 }) {
   const [tab, setTab] = useState<Tab>('Route');
@@ -111,6 +113,11 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
   const names = useMemo(() => new Map(tracks.map((t) => [t.id, t.name])), [tracks]);
   const selId = masterId && el.some((t) => t.id === masterId) ? masterId : null;
   const selName = selId ? names.get(selId)! : '';
+  // Favourites ticked in the Boat Selector join the charts and tables (never twice: the selected boat, and the max/min boats, keep their own colour)
+  const favAll = useMemo(() => new Set(favIds), [favIds]);
+  const favOrder = useMemo(() => favIds.filter((id) => el.some((t) => t.id === id)), [favIds, el]);
+  const favColor = (id: string) => BLUES[Math.max(0, favOrder.indexOf(id)) % BLUES.length];
+  const favsExcept = (ex: (string | null | undefined)[]) => favOrder.filter((id) => !ex.includes(id));
   const tStart = useMemo(() => (el.length ? Math.min(...el.map((t) => t.pts[0][0])) : 0), [el]);
   const tEnd = useMemo(() => (el.length ? Math.max(...el.map((t) => t.pts[t.pts.length - 1][0])) : 0), [el]);
   const upTo = Math.min(tq, tEnd);
@@ -126,16 +133,17 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
     const out = SHOWN_LAYERS.map((id) => LAYERS.find((l) => l.id === id)!).filter(Boolean).map((layer) => {
       const f = (v: number | null) => (v == null ? null : layer.xf ? layer.xf(v) : v);
       const at = (b: Track, t: number) => (t >= b.pts[0][0] && t <= Math.min(b.pts[b.pts.length - 1][0], profiles?.get(b.id)?.finishT ?? Infinity) ? f(wxAt(rws.get(b.id), layer.v, t, WX_STEP * 2)) : null);
-      const lo: (number | null)[] = [], hi: (number | null)[] = [], avg: (number | null)[] = [], sel: (number | null)[] = [];
+      const lo: (number | null)[] = [], hi: (number | null)[] = [], avg: (number | null)[] = [], sel: (number | null)[] = [], fav = new Map<string, (number | null)[]>(favOrder.filter((id) => id !== selId).map((id) => [id, []]));
       for (const t of xs) {
         const a: number[] = []; for (const b of el) { const v = at(b, t); if (v != null) a.push(v); }
         lo.push(a.length ? Math.min(...a) : null); hi.push(a.length ? Math.max(...a) : null); avg.push(a.length ? mean(a) : null);
         const sb = selId ? el.find((b) => b.id === selId) : null; sel.push(sb ? at(sb, t) : null);
+        for (const [id, arr] of fav) { const fb = el.find((b) => b.id === id); arr.push(fb ? at(fb, t) : null); }
       }
-      return { layer, lo, hi, avg, sel, has: lo.some((v) => v != null) };
+      return { layer, lo, hi, avg, sel, fav, has: lo.some((v) => v != null) };
     });
     return { xs, charts: out.filter((c) => c.has) };
-  }, [tab, rws, el, tStart, tEnd, selId, profiles]);
+  }, [tab, rws, el, tStart, tEnd, selId, profiles, favOrder]);
   // For every layer and every boat, the weather it has met on its journey up to the timeline time (frozen at its finish): totals, averages, peaks, time above a threshold.
   const wxNow = useMemo(() => {
     if (!wx || !rws) return null;
@@ -166,15 +174,16 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
       const series: S[] = [{ id: 'fleet', label: 'Fleet median', color: MID, y: cl(speed.fleet), w: 2, dash: '4 3' }];
       if (slow) series.push({ id: 'slow', label: `Slowest boat · ${names.get(slow)}`, color: WORST, y: cl(speed.per.get(slow) ?? []), w: 1.6 });
       if (fast) series.push({ id: 'fast', label: `Fastest boat · ${names.get(fast)}`, color: BEST, y: cl(speed.per.get(fast) ?? []), w: 1.6 });
+      const favs = favsExcept([selId, fast, slow]); for (const id of favs) series.push({ id: 'fav' + id, label: `Favourite · ${names.get(id)}`, color: favColor(id), y: cl(speed.per.get(id) ?? []), w: 1.8 });
       if (selId) series.push({ id: 'sel', label: `Selected boat · ${selName}`, color: SEL, y: cl(speed.per.get(selId) ?? []), w: 2.4 });
-      const kn0 = new Map(ranked.map((r) => [r.id, r.kn])), rows = [...new Set([fast, slow, selId].filter((x): x is string => !!x))].sort((a, b) => (kn0.get(b) ?? -1) - (kn0.get(a) ?? -1)); // ordered by the first data column, average speed
-      const tag = (id: string) => [id === fast ? 'fastest' : '', id === slow ? 'slowest' : '', id === selId ? 'selected' : ''].filter(Boolean).join(' / ');
+      const kn0 = new Map(ranked.map((r) => [r.id, r.kn])), rows = [...new Set([fast, slow, selId, ...favs].filter((x): x is string => !!x))].sort((a, b) => (kn0.get(b) ?? -1) - (kn0.get(a) ?? -1)); // ordered by the first data column, average speed
+      const tag = (id: string) => [id === fast ? 'fastest' : '', id === slow ? 'slowest' : '', id === selId ? 'selected' : '', favAll.has(id) && id !== selId ? 'favourite' : ''].filter(Boolean).join(' / ');
       return <>
         <div className="note">Average speed over each 6 hours, from the distance between consecutive reports. Fastest and slowest are by average speed over everything sailed so far.</div>
         <Chart xs={xs} series={series} xFmt={fmtDay} yFmt={(v) => v.toFixed(0)} now={tq} />
         <Key items={series.map((s) => ({ label: s.label, color: s.color, dash: !!s.dash }))} />{noSel}
         <Tbl head={['Boat', 'Avg kn', 'Fastest leg', 'Slowest leg']} rows={rows.map((id) => { const b = (el.find((t) => t.id === id) ?? tracks.find((t) => t.id === id))!, p = b.pts.filter((x) => x[0] <= tq), L = legs(p), e = extremeLegs(p), d = L.reduce((s, l) => s + l.nm, 0), t = L.length ? p[p.length - 1][0] - p[0][0] : 0;
-          return [<span style={{ color: id === selId ? SEL : id === fast ? BEST : WORST }}>{names.get(id)} <small style={{ opacity: 0.6 }}>{tag(id)}</small></span>, f1(t ? d / (t / 3600) : null), e ? `${f1(e.fast.kn)} kn · ${fmtDay(e.fast.t)}` : '–', e ? `${f1(e.slow.kn)} kn · ${fmtDay(e.slow.t)}` : '–']; })} />
+          return [<span style={{ color: id === selId ? SEL : id === fast ? BEST : id === slow ? WORST : favColor(id) }}>{names.get(id)} <small style={{ opacity: 0.6 }}>{tag(id)}</small></span>, f1(t ? d / (t / 3600) : null), e ? `${f1(e.fast.kn)} kn · ${fmtDay(e.fast.t)}` : '–', e ? `${f1(e.slow.kn)} kn · ${fmtDay(e.slow.t)}` : '–']; })} />
       </>;
     }
 
@@ -185,19 +194,21 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
       const total = new Map(el.map((b) => [b.id, legs(b.pts.filter((p) => p[0] <= tq)).reduce((a, l) => a + l.nm, 0)] as [string, number])), order = [...total].sort((a, b) => b[1] - a[1]);
       const most = order[0]?.[0], least = order.length > 1 ? order[order.length - 1][0] : undefined;
       const own = (id: string) => keys.map((t) => days.get(id)?.find((x) => x.t === t)?.nm ?? null); // that boat's own days, so its line stops when it finishes
+      const favs = favsExcept([selId, most, least]);
       const series: S[] = [
+        ...favs.map((id) => ({ id: 'fav' + id, label: `Favourite · ${names.get(id)}`, color: favColor(id), y: own(id), w: 1.8 })),
         ...(least ? [{ id: 'least', label: `Least mileage · ${names.get(least)}`, color: WORST, y: own(least), w: 1.6 }] : []),
         ...(most ? [{ id: 'most', label: `Most mileage · ${names.get(most)}`, color: BEST, y: own(most), w: 1.6 }] : []),
         { id: 'med', label: 'Fleet median mileage', color: MID, y: keys.map((t) => median(by(t))), w: 2, dash: '4 3' },
         ...(selId ? [{ id: 'sel', label: `Selected Boat ${selName} Mileage`, color: SEL, w: 2.6, y: own(selId) }] : [])];
-      const rows = [...new Set([most, least, selId].filter((x): x is string => !!x))].sort((a, b) => (total.get(b) ?? -1) - (total.get(a) ?? -1)); // ordered by the first data column, total distance
-      const tag = (id: string) => [id === most ? 'most' : '', id === least ? 'least' : '', id === selId ? 'selected' : ''].filter(Boolean).join(' / ');
+      const rows = [...new Set([most, least, selId, ...favs].filter((x): x is string => !!x))].sort((a, b) => (total.get(b) ?? -1) - (total.get(a) ?? -1)); // ordered by the first data column, total distance
+      const tag = (id: string) => [id === most ? 'most' : '', id === least ? 'least' : '', id === selId ? 'selected' : '', favAll.has(id) && id !== selId ? 'favourite' : ''].filter(Boolean).join(' / ');
       return <>
         <div className="note">Nautical miles sailed in each ship’s day (12:00 to 12:00 UTC), complete days only. A leg’s distance is shared across days by time.</div>
         <Chart xs={keys} series={series} xFmt={fmtDay} now={tq} yMin={0} />
         <Key items={series.map((s) => ({ label: s.label, color: s.color, dash: !!s.dash }))} />{noSel}
         <Tbl head={['Boat', 'Total nm', 'Avg nm/day', 'Best day', 'Worst day']} rows={rows.map((id) => { const d = days.get(id) ?? [], best = d.length ? d.reduce((a, b) => (b.nm > a.nm ? b : a)) : null, worst = d.length ? d.reduce((a, b) => (b.nm < a.nm ? b : a)) : null;
-          return [<span style={{ color: id === selId ? SEL : id === most ? BEST : WORST }}>{names.get(id)} <small style={{ opacity: 0.6 }}>{tag(id)}</small></span>, f0(total.get(id)!), d.length ? f0(mean(d.map((x) => x.nm))) : '–', best ? `${f0(best.nm)} · ${fmtDay(best.t)}` : '–', worst ? `${f0(worst.nm)} · ${fmtDay(worst.t)}` : '–']; })} />
+          return [<span style={{ color: id === selId ? SEL : id === most ? BEST : id === least ? WORST : favColor(id) }}>{names.get(id)} <small style={{ opacity: 0.6 }}>{tag(id)}</small></span>, f0(total.get(id)!), d.length ? f0(mean(d.map((x) => x.nm))) : '–', best ? `${f0(best.nm)} · ${fmtDay(best.t)}` : '–', worst ? `${f0(worst.nm)} · ${fmtDay(worst.t)}` : '–']; })} />
         <div className="note">Most and least are by total distance sailed so far.</div>
       </>;
     }
@@ -208,13 +219,13 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
       const sb = selId ? (el.find((t) => t.id === selId) ?? tracks.find((t) => t.id === selId)) : null, ex = sb ? exposure(sb.pts, rws.get(sb.id), tq) : null;
       return <>
         <div className="note">Forecast-model values at each boat’s position, not measured on the boat. Charts show the whole race, with the dashed line at the timeline. The tables under each chart cover each boat’s journey up to the timeline (or its finish).</div>
-        <Key items={[{ label: 'Lowest to highest of any boat', color: 'rgba(79,195,247,.9)', box: true }, { label: 'Fleet average', color: MID, dash: true }, ...(selId ? [{ label: `Selected boat · ${selName}`, color: SEL }] : [])]} />{noSel}
-        {wx.charts.map(({ layer, lo, hi, avg, sel }) => (
+        <Key items={[{ label: 'Lowest to highest of any boat', color: 'rgba(79,195,247,.9)', box: true }, { label: 'Fleet average', color: MID, dash: true }, ...favOrder.filter((id) => id !== selId).map((id) => ({ label: `Favourite · ${names.get(id)}`, color: favColor(id) })), ...(selId ? [{ label: `Selected boat · ${selName}`, color: SEL }] : [])]} />{noSel}
+        {wx.charts.map(({ layer, lo, hi, avg, sel, fav }) => (
           <div key={layer.id}>
             <div className="wx-h" style={{ marginTop: 12, fontSize: 13 }}>{layer.label.includes(layer.unit) ? layer.label : `${layer.label} (${layer.unit})`}</div>
             <Chart xs={wx.xs} h={120} xFmt={fmtDay} yFmt={(v) => v.toFixed(layer.decimals)} now={tEff} band={{ lo, hi, color: BOX }}
-              series={[{ id: 'avg', label: 'Fleet average', color: MID, y: avg, w: 1.6, dash: '4 3' }, ...(selId ? [{ id: 'sel', label: 'Selected', color: SEL, y: sel, w: 2.2 }] : [])]} />
-            {wxNow?.get(layer.id) && <RangeTbl rows={wxNow.get(layer.id)!} names={names} sel={selId} />}
+              series={[{ id: 'avg', label: 'Fleet average', color: MID, y: avg, w: 1.6, dash: '4 3' }, ...[...fav].map(([id, y]) => ({ id: 'fav' + id, label: names.get(id) ?? '', color: favColor(id), y, w: 1.8 })), ...(selId ? [{ id: 'sel', label: 'Selected', color: SEL, y: sel, w: 2.2 }] : [])]} />
+            {wxNow?.get(layer.id) && <RangeTbl rows={wxNow.get(layer.id)!} names={names} sel={selId} favs={favOrder.filter((id) => id !== selId)} favColor={favColor} />}
           </div>))}
       </>;
     }

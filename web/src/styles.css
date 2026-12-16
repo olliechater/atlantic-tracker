@@ -334,3 +334,7 @@ html, body, #root, button, select, input, textarea { font-family: 'Aeonik', -app
 .rightcol { align-items: flex-end; }
 .iconbtn.bsel.dbtn { white-space: nowrap; }
 .iconbtn.bsel.dbtn.on { background: var(--hb); border-color: var(--hb); color: #fff; }
+
+/* Boat Selector: the star column feeds the Race data graphs and tables */
+.boats-head .c-star, .boats li .star { width: 34px; text-align: center; }
+.boats-head .c-star { font-size: 11px; color: var(--mut); font-weight: 600; }

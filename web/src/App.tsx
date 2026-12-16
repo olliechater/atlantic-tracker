@@ -661,7 +661,7 @@ export default function App() {
           <label><input type="checkbox" checked={postRace} onChange={(e) => { setPostRace(e.target.checked); try { localStorage.setItem('postrace1', e.target.checked ? '1' : '0'); } catch { /* ignore */ } }} /> View post-race sailing</label>
           <label><input type="checkbox" checked={hideNA} onChange={(e) => setHideNA(e.target.checked)} /> Hide boats that didn't attempt transatlantic</label>
         </div>
-        <div className="boats-head"><span className="c-tog" /><span className="c-star" />{([['pos', 'Pos', 'c-pos'], ['name', 'Boat', 'nm'], ['dur', 'Duration', 'c-dur'], ['dist', 'Distance', 'c-dist']] as const).map(([k, l, c]) => <button key={k} className={`${c} hsort ${sortBy.k === k ? 'on' : ''}`} onClick={() => clickSort(k)}>{l}{sortBy.k === k ? (sortBy.dir === 1 ? ' ▲' : ' ▼') : ''}</button>)}</div>
+        <div className="boats-head"><span className="c-tog" /><span className="c-star">Data</span>{([['pos', 'Pos', 'c-pos'], ['name', 'Boat', 'nm'], ['dur', 'Duration', 'c-dur'], ['dist', 'Distance', 'c-dist']] as const).map(([k, l, c]) => <button key={k} className={`${c} hsort ${sortBy.k === k ? 'on' : ''}`} onClick={() => clickSort(k)}>{l}{sortBy.k === k ? (sortBy.dir === 1 ? ' ▲' : ' ▼') : ''}</button>)}</div>
         <ul className="boats" onMouseLeave={() => setHoverId(null)}>
           {list.map((b) => (
             <li key={b.id} className={`${b.sel ? 'sel' : ''} ${b.hb ? 'hbrow' : ''}`} onClick={() => jumpTo(b.id)} onMouseEnter={() => { if (window.innerWidth >= 900) setHoverId(b.id); }}>
@@ -734,7 +734,7 @@ export default function App() {
         onPointerUp={(e) => { e.currentTarget.releasePointerCapture(e.pointerId); setResizing(false); try { localStorage.setItem('dataw', String(dataW)); } catch { /* ignore */ } }}
         onPointerCancel={() => setResizing(false)} />
       <section className={`datap ${dataOpen ? 'open' : ''}`}>
-        <DataTabs tracks={dataTracks} profiles={profiles} tEff={tEff} nowS={nowS} masterId={master} rws={rwsAll}
+        <DataTabs favIds={[...favSet]} tracks={dataTracks} profiles={profiles} tEff={tEff} nowS={nowS} masterId={master} rws={rwsAll}
           onPick={(id) => setSel(id)} onClose={() => setDataOpen(false)}
           route={<AnalysisPanel hideHead tracks={raceTracks} profiles={profiles} reference={anaRef} bounds={anaBounds} masterId={master} tEff={tEff}
           opts={{ shape: anaShape, avg: anaAvg, fast: anaFast }} setOpts={{ shape: setAnaShape, avg: setAnaAvg, fast: setAnaFast }}
