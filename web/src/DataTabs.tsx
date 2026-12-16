@@ -182,13 +182,14 @@ export default function DataTabs({ tracks, profiles, tEff, nowS, masterId, rws, 
       const all = [...days].flatMap(([id, d]) => d.map((x) => ({ id, ...x })));
       const keys = [...new Set(all.map((x) => x.t))].sort((a, b) => a - b);
       const by = (t: number) => all.filter((x) => x.t === t).map((x) => x.nm);
-      const series: S[] = [
-        { id: 'least', label: 'Least Mileage', color: WORST, y: keys.map((t) => Math.min(...by(t))), w: 1.4 },
-        { id: 'most', label: 'Most Mileage', color: BEST, y: keys.map((t) => Math.max(...by(t))), w: 1.4 },
-        { id: 'med', label: 'Fleet median mileage', color: MID, y: keys.map((t) => median(by(t))), w: 2, dash: '4 3' },
-        ...(selId ? [{ id: 'sel', label: `Selected Boat ${selName} Mileage`, color: SEL, w: 2.6, y: keys.map((t) => days.get(selId)?.find((x) => x.t === t)?.nm ?? null) }] : [])];
       const total = new Map(el.map((b) => [b.id, legs(b.pts.filter((p) => p[0] <= tq)).reduce((a, l) => a + l.nm, 0)] as [string, number])), order = [...total].sort((a, b) => b[1] - a[1]);
       const most = order[0]?.[0], least = order.length > 1 ? order[order.length - 1][0] : undefined;
+      const own = (id: string) => keys.map((t) => days.get(id)?.find((x) => x.t === t)?.nm ?? null); // that boat's own days, so its line stops when it finishes
+      const series: S[] = [
+        ...(least ? [{ id: 'least', label: `Least mileage · ${names.get(least)}`, color: WORST, y: own(least), w: 1.6 }] : []),
+        ...(most ? [{ id: 'most', label: `Most mileage · ${names.get(most)}`, color: BEST, y: own(most), w: 1.6 }] : []),
+        { id: 'med', label: 'Fleet median mileage', color: MID, y: keys.map((t) => median(by(t))), w: 2, dash: '4 3' },
+        ...(selId ? [{ id: 'sel', label: `Selected Boat ${selName} Mileage`, color: SEL, w: 2.6, y: own(selId) }] : [])];
       const rows = [...new Set([most, least, selId].filter((x): x is string => !!x))].sort((a, b) => (total.get(b) ?? -1) - (total.get(a) ?? -1)); // ordered by the first data column, total distance
       const tag = (id: string) => [id === most ? 'most' : '', id === least ? 'least' : '', id === selId ? 'selected' : ''].filter(Boolean).join(' / ');
       return <>
