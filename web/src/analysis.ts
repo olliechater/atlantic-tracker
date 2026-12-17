@@ -18,8 +18,10 @@ export interface TrackLite { id: string; name: string; pts: Fix[] }
 
 export const START = { lat: 28.14, lon: -15.43 }; // Las Palmas
 export const FINISH = { lat: 14.08, lon: -60.96 }; // Rodney Bay
-export const FINISH_RADIUS_NM = 3;
-export const FINISH_SAME_SPOT_NM = 0.3;
+export const FINISH_RADIUS_NM = 1.5;
+export const FINISH_WINDOW_S = 30 * 60;
+/** The finish line point: the position the tracker itself reports for boats as they cross (about 1 nm NNW of the Rodney Bay marina). */
+export const FINISH_LINE = { lat: 14.0935, lon: -60.9698 };
 export const CV_RADIUS_NM = 60;
 export const CAPE_VERDE: [number, number][] = [[16.75, -22.93], [16.1, -22.8], [15.2, -23.2], [15.05, -23.6], [14.9, -24.4], [16.6, -24.3], [16.85, -25.0], [17.0, -25.2]];
 export const GRID = 160; // samples along the course
@@ -27,7 +29,7 @@ export const GRID = 160; // samples along the course
 const LAT0 = START.lat, LON0 = START.lon, COS = Math.cos((((START.lat + FINISH.lat) / 2) * Math.PI) / 180);
 export const toNm = (lat: number, lon: number): [number, number] => [(lon - LON0) * COS * 60, (lat - LAT0) * 60];
 export const fromNm = (x: number, y: number): [number, number] => [LAT0 + y / 60, LON0 + x / (COS * 60)]; // [lat, lon]
-const F = toNm(FINISH.lat, FINISH.lon);
+const F = toNm(FINISH.lat, FINISH.lon), FL = toNm(FINISH_LINE.lat, FINISH_LINE.lon);
 export const COURSE_NM = Math.hypot(F[0], F[1]);
 const U: [number, number] = [F[0] / COURSE_NM, F[1] / COURSE_NM]; // along the course
 const N: [number, number] = [U[1], -U[0]]; // perpendicular, pointing north of the course line
@@ -56,15 +58,18 @@ export const isNonStarter = (name: string) => nonStarterSet.has(norm(name));
 export function profileOf(pts: Fix[]): Profile {
   const c: (number | null)[] = new Array(GRID).fill(null), t: (number | null)[] = new Array(GRID).fill(null);
   const fr = pts.map((p) => ({ ...frame(p[1], p[2]), t: p[0], xy: toNm(p[1], p[2]) }));
-  let maxS = -Infinity, j = 0, finishT: number | null = null, viaCV = false;
+  let maxS = -Infinity, j = 0, viaCV = false, enterT: number | null = null, best: { d: number; t: number } | null = null;
   const reach = fr.reduce((m, f) => Math.max(m, f.s), 0);
   const cv = CAPE_VERDE.map((p) => toNm(p[0], p[1]));
   for (let k = 0; k < fr.length; k++) {
     if (!viaCV) for (const q of cv) if (dist(fr[k].xy, q) <= CV_RADIUS_NM) { viaCV = true; break; }
     if (k > 0) {
       const a = fr[k - 1], b = fr[k];
-      // Finished = two or more reports in a row at (almost) the same spot, close to Rodney Bay; the finish is the first of them.
-      if (finishT == null && dist(a.xy, F) <= FINISH_RADIUS_NM && dist(b.xy, F) <= FINISH_RADIUS_NM && dist(a.xy, b.xy) <= FINISH_SAME_SPOT_NM) finishT = a.t;
+      // Finish = the boat's closest approach to the finish line (the point every boat passes, about 1 nm off the Rodney Bay marina): the closest point of the first pass within FINISH_RADIUS_NM.
+      { const dx = b.xy[0] - a.xy[0], dy = b.xy[1] - a.xy[1], L2 = dx * dx + dy * dy;
+        const f = L2 > 0 ? Math.min(1, Math.max(0, ((FL[0] - a.xy[0]) * dx + (FL[1] - a.xy[1]) * dy) / L2)) : 0;
+        const dd = dist([a.xy[0] + f * dx, a.xy[1] + f * dy], FL), tc = a.t + f * (b.t - a.t);
+        if (dd <= FINISH_RADIUS_NM && (enterT == null || tc <= enterT + FINISH_WINDOW_S)) { if (enterT == null) enterT = tc; if (!best || dd < best.d) best = { d: dd, t: tc }; } }
       if (b.s > maxS) { // fill every grid sample this leg first reaches
         const lo = Math.max(maxS, a.s);
         while (j < GRID && j / (GRID - 1) <= b.s) {
@@ -78,8 +83,8 @@ export function profileOf(pts: Fix[]): Profile {
         maxS = b.s;
       }
     } else { maxS = fr[0].s; if (fr[0].s <= 0) { c[0] = fr[0].c; t[0] = fr[0].t; j = 1; } }
-    if (finishT != null && j >= GRID) break;
   }
+  const finishT: number | null = best ? best.t : null;
   return { c, t, finishT, viaCV, startT: pts.length ? pts[0][0] : 0, maxS: reach, lastS: fr.length ? fr[fr.length - 1].s : 0 };
 }
 

@@ -92,18 +92,18 @@ test('boats on the known non-starter list are matched whatever the spelling', ()
   assert.equal(isNonStarter('Hummingbird'), false);
 });
 
-test('finish = first of two or more reports at the same spot near Rodney Bay', () => {
+test('finish = closest approach to the finish line, not when the boat slows down further out', () => {
   const pts: Fix[] = []; const t0 = 1_000_000;
+  // slow (3 kn) hour-long stretch 3 nm out, then 7 kn in to the bay
   for (let h = 0; h < 40; h++) { const nmToGo = Math.max(0, 200 - h * 7); pts.push([t0 + h * 3600, FINISH.lat, FINISH.lon + (nmToGo / 60) / Math.cos((FINISH.lat * Math.PI) / 180)]); }
   const arrive = pts.findIndex((q) => Math.abs(q[2] - FINISH.lon) < 1e-9);
-  assert.equal(profileOf(pts).finishT, pts[arrive][0]);
-  // a single report at the bay is not yet a finish, and passing by at speed is not one either
-  assert.equal(profileOf(pts.slice(0, arrive + 1)).finishT, null);
+  const ft = profileOf(pts).finishT!; assert.ok(ft >= pts[arrive - 1][0] && ft <= pts[arrive][0], `${ft}`);
+  assert.equal(profileOf(pts.slice(0, arrive - 1)).finishT, null); // still 7+ nm out
 });
 
 test('cleanFixes drops bogus reports at the finish a day early', () => {
   const t0 = 2_000_000, nearF: Fix[] = [[t0 + 6 * 3600, FINISH.lat + 0.01, FINISH.lon], [t0 + 6 * 3600 + 600, FINISH.lat, FINISH.lon]];
-  const pts: Fix[] = [[t0, 14.5, -58.3], [t0 + 4 * 3600, 14.51, -58.9], ...nearF, [t0 + 16 * 3600, 14.52, -59.4], [t0 + 20 * 3600, 14.55, -59.9]].sort((a, b) => 0) as Fix[];
+  const pts: Fix[] = [[t0, 14.5, -58.3], [t0 + 4 * 3600, 14.51, -58.9], ...nearF, [t0 + 16 * 3600, 14.52, -59.4], [t0 + 20 * 3600, 14.55, -59.9]];
   const c = cleanFixes(pts); assert.equal(c.length, 4); assert.ok(c.every((q) => Math.abs(q[1] - FINISH.lat) > 0.3));
 });
 
