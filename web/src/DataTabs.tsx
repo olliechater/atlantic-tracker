@@ -4,7 +4,7 @@ import type { Profile } from './analysis';
 import { LAYERS } from './colors';
 import { avgSpeed, dailyRuns, eligible, exposure, extremeLegs, fullDays, leaderboard, legs, mean, median, rankSeries, speedBins, wxAt, wxSamples, wxSum, wxHours, wxAvg, wxMax, wxMin, wxHoursAbove, wxLongestBelow, wxEvents, type WxSample, type RW, DAY } from './analytics';
 
-const BLUES = ['#38bdf8', '#3b82f6', '#22d3ee', '#818cf8', '#60a5fa', '#0ea5e9', '#93c5fd', '#6366f1']; // favourite boats: shades of blue
+export const BLUES = ['#38bdf8', '#3b82f6', '#22d3ee', '#818cf8', '#60a5fa', '#0ea5e9', '#93c5fd', '#6366f1']; // favourite boats: shades of blue
 const SEL = '#ffb300', BEST = '#4ade80', WORST = '#f87171', MID = '#9aa7b4', BOX = 'rgba(79,195,247,.24)';
 const fmtD = (t: number) => new Date(t * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
 void fmtD;

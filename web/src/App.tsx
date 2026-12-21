@@ -4,8 +4,8 @@ import { LAYERS, layerById, colorCss, type LayerDef } from './colors';
 import { SATS, satFor, useSatAny, useSatPreload, useFineRain, type SatId } from './Extras';
 import MapView, { type FleetPt, type MapHandle, type RoutePt } from './MapView';
 import { bearing, currentUV, haversineNm, windUV } from './geo';
-import DataTabs from './DataTabs';
-import type { RW } from './analytics';
+import DataTabs, { BLUES } from './DataTabs';
+import { legs as legsOf, type RW } from './analytics';
 import { START, FINISH, cleanFixes, profileOf, referenceAt, partialReferenceAt, attempted, isNonStarter, shapeBands, pathLonLat, deviation, FINISH_RADIUS_NM, GRID, type Profile, type Reference, type Deviation } from './analysis';
 
 const STALE_S = 8 * 3600;
@@ -726,7 +726,7 @@ export default function App() {
       <section className={`datap ${dataOpen ? 'open' : ''}`}>
         <DataTabs favIds={[...favSet]} tracks={dataTracks} profiles={profiles} tEff={tEff} nowS={nowS} masterId={master} rws={rwsAll}
           onPick={(id) => setSel(id)} onClose={() => setDataOpen(false)}
-          route={<AnalysisPanel hideHead tracks={raceTracks} profiles={profiles} reference={anaRef} bounds={anaBounds} masterId={master} tEff={tEff}
+          route={<AnalysisPanel hideHead favIds={[...favSet]} tracks={raceTracks} profiles={profiles} reference={anaRef} bounds={anaBounds} masterId={master} tEff={tEff}
           opts={{ shape: anaShape, avg: anaAvg, fast: anaFast }} setOpts={{ shape: setAnaShape, avg: setAnaAvg, fast: setAnaFast }}
           onClose={() => setDataOpen(false)} />} />
       </section>
@@ -902,8 +902,8 @@ function DevBlock({ title, d }: { title: string; d: Deviation | null }) {
     </>
   );
 }
-function AnalysisPanel({ hideHead, tracks, profiles, reference, bounds, masterId, tEff, opts, setOpts, onClose }: {
-  hideHead?: boolean; tracks: Track[]; profiles: Map<string, Profile> | null; reference: Reference | null; bounds: Reference | null; masterId: string | null; tEff: number;
+function AnalysisPanel({ hideHead, favIds, tracks, profiles, reference, bounds, masterId, tEff, opts, setOpts, onClose }: {
+  hideHead?: boolean; favIds: string[]; tracks: Track[]; profiles: Map<string, Profile> | null; reference: Reference | null; bounds: Reference | null; masterId: string | null; tEff: number;
   opts: { shape: boolean; avg: boolean; fast: boolean }; setOpts: { shape(v: boolean): void; avg(v: boolean): void; fast(v: boolean): void };
   onClose(): void;
 }) {
@@ -911,11 +911,20 @@ function AnalysisPanel({ hideHead, tracks, profiles, reference, bounds, masterId
   const dAvg = reference && prof ? deviation(prof, tEff, reference.avgC, reference.avgT) : null;
   const dFast = reference && prof ? deviation(prof, tEff, reference.fastest.c, reference.fastest.t) : null;
   const avgDur = reference && profiles && reference.finishers.length ? reference.finishers.reduce((a, id) => { const p = profiles.get(id)!; return a + (p.finishT! - p.startT); }, 0) / reference.finishers.length : 0;
+  // Other paths to compare: the slowest finisher, the most direct finisher (least distance sailed), and the favourites (blue)
+  const extra = useMemo(() => {
+    if (!reference || reference.partial || !profiles) return null;
+    const fin = reference.finishers.map((id) => { const p = profiles.get(id), t = tracks.find((x) => x.id === id); return p && t && p.finishT != null ? { id, name: t.name, p, dur: p.finishT - p.startT, nm: legsOf(t.pts.filter((q) => q[0] <= p.finishT! + 1)).reduce((a, l) => a + l.nm, 0) } : null; }).filter((x): x is NonNullable<typeof x> => !!x);
+    if (!fin.length) return null;
+    const slow = fin.reduce((a, b) => (b.dur > a.dur ? b : a)), direct = fin.reduce((a, b) => (b.nm < a.nm ? b : a));
+    return { slow: { id: slow.id, name: slow.name, c: slow.p.c, dur: slow.dur }, direct: { id: direct.id, name: direct.name, c: direct.p.c, nm: direct.nm } };
+  }, [reference, profiles, tracks]);
+  const favLines = favIds.filter((id) => id !== masterId && profiles?.get(id)).map((id, i) => { const p = profiles!.get(id)!; return { id, name: tracks.find((t) => t.id === id)?.name ?? id, color: BLUES[i % BLUES.length], c: p.c.map((v, j) => (v != null && p.t[j] != null && p.t[j]! <= tEff ? v : null)) }; });
   // chart: cross-track (nm, + north) against progress along the course
   const W = 360, H = 150, pad = 8;
   const bc = prof ? prof.c.map((v, j) => (v != null && prof.t[j] != null && prof.t[j]! <= tEff ? v : null)) : [];
   const bnd = bounds ?? reference; // purple bounds: every boat so far
-  const all: number[] = reference ? [...(bnd?.minC ?? []), ...(bnd?.maxC ?? []), ...bc].filter((v): v is number => v != null) : [];
+  const all: number[] = reference ? [...(bnd?.minC ?? []), ...(bnd?.maxC ?? []), ...bc, ...(extra?.slow.c ?? []), ...(extra?.direct.c ?? []), ...favLines.flatMap((f) => f.c)].filter((v): v is number => v != null) : [];
   const ext = Math.max(20, ...all.map((v) => Math.abs(v))) * 1.1;
   const X = (j: number) => pad + (1 - j / (GRID - 1)) * (W - 2 * pad), // east (Las Palmas) on the right, west (Rodney Bay) on the left, like the map
      Y = (v: number) => H / 2 - (v / ext) * (H / 2 - pad);
@@ -937,6 +946,8 @@ function AnalysisPanel({ hideHead, tracks, profiles, reference, bounds, masterId
                 <tr><td>Fastest</td><td>Average of {reference.partial.leaderNames.join(', ')}</td></tr></>
               : <><tr><td>Reference</td><td>{reference.finishers.length} finisher{reference.finishers.length === 1 ? '' : 's'}{reference.excludedCV.length ? ` (${reference.excludedCV.length} via Cape Verde left out)` : ''}</td></tr>
                 <tr><td>Fastest</td><td>{reference.fastest.name} · {fmtDur(reference.fastest.durationS)}</td></tr>
+                <tr><td>Slowest</td><td>{extra ? `${extra.slow.name} · ${fmtDur(extra.slow.dur)}` : '–'}</td></tr>
+                <tr><td>Most direct</td><td>{extra ? `${extra.direct.name} · ${Math.round(extra.direct.nm).toLocaleString()} nm sailed` : '–'}</td></tr>
                 <tr><td>Average time</td><td>{fmtDur(avgDur)}</td></tr></>}
           </tbody></table>
           {boat && (
@@ -945,12 +956,15 @@ function AnalysisPanel({ hideHead, tracks, profiles, reference, bounds, masterId
               <svg className="anachart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Cross-track position against progress">
                 <path d={(() => { const ix = bnd!.maxC.map((_, j) => j).filter((j) => bnd!.maxC[j] != null && bnd!.minC[j] != null); return ix.length < 2 ? '' : `${ix.map((j, k) => `${k ? 'L' : 'M'}${X(j).toFixed(1)},${Y(bnd!.maxC[j]!).toFixed(1)}`).join('')}${[...ix].reverse().map((j) => `L${X(j).toFixed(1)},${Y(bnd!.minC[j]!).toFixed(1)}`).join('')}Z`; })()} fill="rgba(154,134,255,.25)" />
                 <line x1={pad} x2={W - pad} y1={H / 2} y2={H / 2} stroke="rgba(255,255,255,.15)" />
+                {extra && <path d={line(extra.slow.c)} fill="none" stroke="#f87171" strokeWidth="1.4" />}
+                {extra && <path d={line(extra.direct.c)} fill="none" stroke="#c084fc" strokeWidth="1.4" />}
                 <path d={line(reference.fastest.c)} fill="none" stroke="#4ade80" strokeWidth="1.5" />
+                {favLines.map((f) => <path key={f.id} d={line(f.c)} fill="none" stroke={f.color} strokeWidth="1.6" />)}
                 <path d={line(reference.avgC)} fill="none" stroke="#fff" strokeWidth="1.5" strokeDasharray="4 3" />
                 <path d={line(bc)} fill="none" stroke="#ffb300" strokeWidth="2" />
                 <text x={W - pad - 2} y={12} textAnchor="end" className="ct">north</text><text x={W - pad - 2} y={H - 4} textAnchor="end" className="ct">south</text><text x={pad + 2} y={H / 2 - 4} className="ct">← Rodney Bay</text><text x={W - pad - 2} y={H / 2 - 4} textAnchor="end" className="ct">Las Palmas</text>
               </svg>
-              <div className="chartkey"><span style={{ color: '#ffb300' }}>━ {boat.name}</span><span>┅ average</span><span style={{ color: '#4ade80' }}>━ {reference.partial ? 'leaders (top 3)' : 'fastest'}</span></div>
+              <div className="chartkey" style={{ flexWrap: 'wrap' }}><span style={{ color: '#ffb300' }}>━ {boat.name}</span><span>┅ average</span><span style={{ color: '#4ade80' }}>━ {reference.partial ? 'leaders (top 3)' : `fastest · ${reference.fastest.name}`}</span>{extra && <span style={{ color: '#f87171' }}>━ slowest · {extra.slow.name}</span>}{extra && <span style={{ color: '#c084fc' }}>━ most direct · {extra.direct.name}</span>}{favLines.map((f) => <span key={f.id} style={{ color: f.color }}>━ {f.name}</span>)}</div>
               <DevBlock title="Against the average path" d={dAvg} />
               <DevBlock title="Against the fastest path" d={dFast} />
             </>
