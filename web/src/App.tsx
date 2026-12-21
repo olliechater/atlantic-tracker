@@ -43,9 +43,8 @@ export default function App() {
   const [allTracks, setTracks] = useState<Track[]>([]);
   const profiles = useMemo(() => new Map(allTracks.map((t) => [t.id, profileOf(t.pts)] as [string, Profile])), [allTracks]);
   // The race ends when a boat arrives in St Lucia (first report after crossing the finish). Everything about the race stops there; what a boat does afterwards is post-race sailing, shown only when asked for.
-  const [postRace, setPostRace] = useState(() => { try { return localStorage.getItem('postrace1') === '1'; } catch { return false; } });
   const raceTracks = useMemo(() => allTracks.map((t) => { const ft = profiles.get(t.id)?.finishT; if (ft == null) return t; const k = t.pts.findIndex((q) => q[0] >= ft - 1); return k < 0 ? t : { ...t, pts: t.pts.slice(0, k + 1) }; }), [allTracks, profiles]); // up to the report at (or just after) the closest approach
-  const tracks = postRace ? allTracks : raceTracks;
+  const tracks = raceTracks;
   const [journey, setJourney] = useState<Journey[]>([]);
   const [meta, setMeta] = useState<GridMeta | null>(null);
   const [wxSrc, setWxSrc] = useState<'om' | 'noaa'>(() => { wxSource.v = 'noaa'; return 'noaa'; });
@@ -260,14 +259,6 @@ export default function App() {
   const otherTracks = useMemo<[number, number][][]>(() => {
     return raceTracks.filter((t) => t.id !== master && isShown(t.id)).map((t) => t.pts.slice(0, lastAtOrBefore(t.pts, tEff) + 1).map(([, la, lo]): [number, number] => [la, lo])).filter((t) => t.length > 1);
   }, [raceTracks, master, shownSet, showFleet, cvHide, Math.floor(tEff / 1800)]); // eslint-disable-line
-  // Post-race sailing (after the boat reached St Lucia), drawn dashed beyond the race route.
-  const postParts = useMemo(() => {
-    const none = { master: [] as [number, number][], others: [] as [number, number][][] };
-    if (!postRace) return none;
-    const part = (t: Track): [number, number][] => { const rt = raceTracks.find((x) => x.id === t.id); if (!rt || rt.pts.length >= t.pts.length) return []; const a = rt.pts.length - 1, b = lastAtOrBefore(t.pts, tEff); return b > a ? t.pts.slice(a, b + 1).map(([, la, lo]): [number, number] => [la, lo]) : []; };
-    const mt = master ? allTracks.find((t) => t.id === master) : null;
-    return { master: mt && isShown(mt.id) ? part(mt) : [], others: allTracks.filter((t) => t.id !== master && isShown(t.id)).map(part).filter((l) => l.length > 1) };
-  }, [postRace, allTracks, raceTracks, master, shownSet, showFleet, cvHide, Math.floor(tEff / 1800)]); // eslint-disable-line
 
   const jIdx = useMemo(() => { let r = -1; for (let i = 0; i < journey.length; i++) { if (Date.parse(journey[i].ts_utc) / 1000 <= tEff) r = i; else break; } return r; }, [journey, tEff]);
   const route: RoutePt[] = useMemo(() => {
@@ -620,7 +611,7 @@ export default function App() {
       {splash && <div className="splash"><div className="sp-t">Atlantic Race Tracker</div><div className="sp-s">Loading satellite clouds…</div>
         <div className="sp-bar"><i style={{ width: `${Math.round((100 * pre.done) / pre.total)}%` }} /></div>
         <div className="sp-n">{pre.done} / {pre.total} pictures</div><button className="sp-skip" onClick={() => setSkipSplash(true)}>Skip</button></div>}
-      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet} selTrack={[]} ana={anaOverlay} hbTrack={hbTrack} postMaster={postParts.master} postOthers={postParts.others} hbGrad={master === hb?.id ? hbGrad : selGrad} selGrad={null} allTracks={otherTracks}
+      <MapView ref={mapRef} sat={sat} fleet={fleetPts} showFleet={showFleet} selTrack={[]} ana={anaOverlay} hbTrack={hbTrack} hbGrad={master === hb?.id ? hbGrad : selGrad} selGrad={null} allTracks={otherTracks}
         route={route} showRoute={showRoute} layer={layer} grid={fineRain ? fineRain.grid : g} scalar={fineRain ? fineRain.values : scalar} showScalar={showScalar && gridAvailable} showNumbers={showNums && gridAvailable}
         pressure={gd?.pressure_hpa ?? null} pressureGrid={g} showIsobars={isobars && gridAvailable} dirArrows={arrows}
         windField={gridAvailable ? windField : null} currentField={gridAvailable ? currentField : null}
@@ -658,7 +649,6 @@ export default function App() {
         <div className="opts">
           <label><input type="checkbox" checked={showFleetSel} onChange={(e) => setShowFleet(e.target.checked)} /> Show all boats</label>
           <label><input type="checkbox" checked={exclCV} onChange={(e) => setExclCV(e.target.checked)} /> Exclude boats via Cape Verde</label>
-          <label><input type="checkbox" checked={postRace} onChange={(e) => { setPostRace(e.target.checked); try { localStorage.setItem('postrace1', e.target.checked ? '1' : '0'); } catch { /* ignore */ } }} /> View post-race sailing</label>
           <label><input type="checkbox" checked={hideNA} onChange={(e) => setHideNA(e.target.checked)} /> Hide boats that didn't attempt transatlantic</label>
         </div>
         <div className="boats-head"><span className="c-tog" /><span className="c-star">Data</span>{([['pos', 'Pos', 'c-pos'], ['name', 'Boat', 'nm'], ['dur', 'Duration', 'c-dur'], ['dist', 'Distance', 'c-dist']] as const).map(([k, l, c]) => <button key={k} className={`${c} hsort ${sortBy.k === k ? 'on' : ''}`} onClick={() => clickSort(k)}>{l}{sortBy.k === k ? (sortBy.dir === 1 ? ' ▲' : ' ▼') : ''}</button>)}</div>
@@ -748,7 +738,7 @@ export default function App() {
           const g = status?.gridRefresh; const r = refreshing && g ? { d: g.done, t: g.total, l: 'Fetching weather from Open-Meteo' } : { d: wxLoad!.done, t: wxLoad!.total, l: 'Loading weather' };
           return <div className="tl-prog" role="progressbar" aria-valuemin={0} aria-valuemax={r.t} aria-valuenow={r.d}><div className="fill" style={{ width: `${Math.max(3, (r.d / Math.max(r.t, 1)) * 100)}%` }} /><span>{r.l} · {r.d}/{r.t}</span></div>;
         })()}
-        <TimeStrips tMin={tMin} tMax={tMax} tEff={tEff} nowS={nowS} postFrom={postRace && master ? profiles.get(master)?.finishT ?? null : null} pings={fixTimes}
+        <TimeStrips tMin={tMin} tMax={tMax} tEff={tEff} nowS={nowS} pings={fixTimes}
           onPick={(t) => { setPlaying(false); setT(Math.min(Math.max(t, tMin), tMax)); }} />
         {tEff > nowS && <div className="tl-note">Forecast: model weather.{savedView.current ? ' Satellite has no forecast, so the model colour map is showing.' : ''} Boats stay at last report, never predicted.</div>}
       </footer>
@@ -821,7 +811,7 @@ function SnapStrip({ n, stride, sel, onSel, render, className, gap = 6, bare }: 
   );
 }
 
-function TimeStrips({ tMin, tMax, tEff, nowS, postFrom, onPick }: { tMin: number; tMax: number; tEff: number; nowS: number; postFrom?: number | null; pings?: number[]; onPick(t: number): void }) {
+function TimeStrips({ tMin, tMax, tEff, nowS, onPick }: { tMin: number; tMax: number; tEff: number; nowS: number; pings?: number[]; onPick(t: number): void }) {
   const off = tzOff(nowS); // device timezone (fixed at the current offset)
   const dayStart = (t: number) => Math.floor((t + off) / DAY) * DAY - off;
   const d0 = dayStart(tMin), nDays = Math.floor((dayStart(tMax) - d0) / DAY) + 1;
@@ -840,8 +830,7 @@ function TimeStrips({ tMin, tMax, tEff, nowS, postFrom, onPick }: { tMin: number
           render={(i) => {
             const a = h0 + i * step, dt = new Date((a + off) * 1000), hr = dt.getUTCHours(), big = hr % 4 === 0, now = nowS >= a && nowS < a + step;
             const fc = a >= nowS, first = fc && a - step < nowS;
-            const pr = postFrom != null && a + step > postFrom, prFirst = pr && a <= postFrom; // the selected boat's post-race sailing
-            return <>{pr && <i className={`prbg${prFirst ? ' first' : ''}`} />}{prFirst && <span className="prlab">Post-race ▸</span>}{fc && <i className={`fcbg${first ? ' first' : ''}`} />}{first && <span className="fclab">Forecast ▸</span>}<i className={`tk ${big ? 'big' : 'small'}${now ? ' isnow' : ''}`} />{big && <span className="tl">{String(hr).padStart(2, '0')}:00</span>}</>;
+            return <>{fc && <i className={`fcbg${first ? ' first' : ''}`} />}{first && <span className="fclab">Forecast ▸</span>}<i className={`tk ${big ? 'big' : 'small'}${now ? ' isnow' : ''}`} />{big && <span className="tl">{String(hr).padStart(2, '0')}:00</span>}</>;
           }} />
         <div className="rmark" />
       </div>
