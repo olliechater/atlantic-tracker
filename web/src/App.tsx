@@ -134,9 +134,10 @@ export default function App() {
   const tMin = hb?.pts[0]?.[0] ?? nowS - 6 * 86400;
   const endS = status?.endDate ? Date.parse(status.endDate + 'T23:59:59Z') / 1000 : null;
   const archived = endS !== null && nowS > endS + 86400;
-  // No forecast: the timeline stops at the present. Once the race is over (past its end date) it stops 4 hours after the last boat finished.
+  // No forecast: the timeline stops at the present. Once every boat still reporting has finished, it stops 4 hours after the last boat finished (even if that was after the race's end date).
   const lastFinish = useMemo(() => { let m = 0; for (const p of profiles.values()) if (p.finishT != null && p.finishT > m) m = p.finishT; return m || null; }, [profiles]);
-  const tMax = endS !== null ? (nowS >= endS && lastFinish ? Math.min(endS, lastFinish + 4 * HOUR) : Math.min(nowS, endS)) : nowS;
+  const stillRacing = useMemo(() => allTracks.some((t) => { const p = profiles.get(t.id); return p && p.finishT == null && attempted(p) && !isNonStarter(t.name) && t.pts.length > 0 && t.pts[t.pts.length - 1][0] > nowS - 72 * HOUR; }), [allTracks, profiles, nowS]);
+  const tMax = lastFinish && !stillRacing ? Math.min(nowS, lastFinish + 4 * HOUR) : nowS;
   const tEff = Math.min(T ?? nowS, tMax);
   const live = T === null;
   const tAge = Math.min(tEff, nowS); // staleness is measured to "now" at most: positions are never projected into the future

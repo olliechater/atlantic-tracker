@@ -126,15 +126,30 @@ export function spreadSeries(tracks: TrackLite[], profiles: Map<string, Profile>
 }
 
 // ---- weather
+/** Holes in a boat's model series (a missing value for an hour, or a few hours with no grid value) are filled from the neighbouring hours: straight lines between the values either side, nearest value for directions. Gaps longer than FILL_MAX_S stay empty, as do the ends. These are model values, never boat positions. */
+export const FILL_MAX_S = 12 * 3600;
+const filledCache = new WeakMap<RW, Map<string, (number | null)[]>>();
+export function filledSeries(rw: RW, v: string): (number | null)[] {
+  const arr = rw.v[v]; if (!arr) return [];
+  let m = filledCache.get(rw); if (!m) { m = new Map(); filledCache.set(rw, m); }
+  const hit = m.get(v); if (hit) return hit;
+  const out = arr.slice(), dir = v.endsWith('_deg'); let last = -1;
+  for (let i = 0; i < arr.length; i++) {
+    if (arr[i] == null) continue;
+    if (last >= 0 && i - last > 1 && rw.t[i] - rw.t[last] <= FILL_MAX_S) for (let j = last + 1; j < i; j++) { const f = (rw.t[j] - rw.t[last]) / (rw.t[i] - rw.t[last]); out[j] = dir ? (f < 0.5 ? arr[last] : arr[i]) : arr[last]! + (arr[i]! - arr[last]!) * f; }
+    last = i;
+  }
+  m.set(v, out); return out;
+}
 export const wxAt = (rw: RW | undefined, v: string, t: number, maxGap = 7200): number | null => {
   if (!rw) return null; let lo = 0, hi = rw.t.length - 1, k = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (rw.t[m] <= t) { k = m; lo = m + 1; } else hi = m - 1; }
-  if (k < 0 || t - rw.t[k] > maxGap) return null; return rw.v[v]?.[k] ?? null;
+  if (k < 0 || t - rw.t[k] > maxGap) return null; return filledSeries(rw, v)[k] ?? null;
 };
 /** One boat's model values at its own position between t0 and t1, each with the hours it stands for (so rain can be added up). */
 export interface WxSample { t: number; v: number; w: number }
 export function wxSamples(rw: RW | undefined, v: string, t0: number, t1: number, xf?: (n: number) => number): WxSample[] {
-  const a = rw?.v[v]; if (!rw || !a) return []; const o: WxSample[] = [];
+  if (!rw || !rw.v[v]) return []; const a = filledSeries(rw, v), o: WxSample[] = [];
   for (let i = 0; i < rw.t.length; i++) {
     const t = rw.t[i]; if (t < t0) continue; if (t > t1) break; const x = a[i]; if (x == null) continue;
     const next = i + 1 < rw.t.length ? Math.min(rw.t[i + 1], t1) : t1; o.push({ t, v: xf ? xf(x) : x, w: Math.min(Math.max((next - t) / 3600, 0), 6) });

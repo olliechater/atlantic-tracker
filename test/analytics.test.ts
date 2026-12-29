@@ -78,3 +78,12 @@ test('longest calm and squall events', async () => {
   const r = [0, 3, 3, 0, 0, 0, 0, 0, 4, 0, 5, 0], s2 = wxSamples({ t: r.map((_, i) => i * 3600), v: { p: r } }, 'p', 0, 11 * 3600);
   assert.equal(wxEvents(s2, 2.5), 2);
 });
+
+test('model weather holes are filled from neighbouring hours', async () => {
+  const { wxAt, wxSamples } = await import('../web/src/analytics.ts');
+  const t0 = 4_000_000, rw: any = { t: [0, 1, 2, 3, 4].map((h) => t0 + h * 3600), v: { wind_speed_kn: [10, null, null, 16, null], wind_dir_deg: [90, null, null, 150, null] } };
+  assert.equal(wxAt(rw, 'wind_speed_kn', t0 + 3600), 12); assert.equal(wxAt(rw, 'wind_speed_kn', t0 + 2 * 3600), 14);
+  assert.equal(wxAt(rw, 'wind_dir_deg', t0 + 3600), 90); assert.equal(wxAt(rw, 'wind_dir_deg', t0 + 2 * 3600), 150);
+  assert.equal(wxAt(rw, 'wind_speed_kn', t0 + 4 * 3600), null); // the end stays empty
+  assert.equal(wxSamples(rw, 'wind_speed_kn', t0, t0 + 3 * 3600).length, 4);
+});
