@@ -19,8 +19,8 @@ import { ALL_VARS, gridMeta, getGrid, initGridTables, lastGridRun, planPastDays,
 const outDir = process.argv[2] ?? 'site';
 const siteUrl = (process.argv[3] ?? '').replace(/\/$/, '');
 const cfg = JSON.parse(readFileSync('config.json', 'utf8')) as { boat: string; endDate?: string };
-// Tracking stops the day after the end date; the site then stays published as an archive.
-const archived = !!cfg.endDate && Date.now() > Date.parse(cfg.endDate + 'T23:59:59Z') + 86400_000;
+// endDate is a date (end of that day) or a full UTC timestamp. Tracking stops the day after it; the site then stays published as an archive.
+const archived = !!cfg.endDate && Date.now() > Date.parse(cfg.endDate.length > 10 ? cfg.endDate : cfg.endDate + 'T23:59:59Z') + 86400_000;
 const dataDir = path.join(outDir, 'data');
 const hourFile = (h: string) => h.replace(/:/g, '-') + '.json';
 
@@ -160,7 +160,7 @@ async function exportSite(db: ReturnType<typeof openDb>) {
   try { // stored satellite imagery (observations), restored from the previous site then topped up from NASA GIBS
     const first = (db3.prepare(`SELECT MIN(ts_utc) t FROM fixes`).get() as any)?.t as string | null;
     const fromSec = Math.floor(Date.parse(first ?? '2026-11-22T00:00:00Z') / 86400_000) * 86400;
-    const endSec = cfg.endDate ? Date.parse(cfg.endDate + 'T23:59:59Z') / 1000 + 86400 : Date.now() / 1000;
+    const endSec = cfg.endDate ? Date.parse(cfg.endDate.length > 10 ? cfg.endDate : cfg.endDate + 'T23:59:59Z') / 1000 + 86400 : Date.now() / 1000;
     const prev = await restoreSat(siteUrl, dataDir);
     const idx = await updateSat({ dataDir, prev, fromSec, endSec, skipFetch: !!process.env.CI_SKIP_FETCH || archived });
     writeSatIndex(dataDir, idx);

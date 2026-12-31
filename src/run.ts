@@ -20,7 +20,7 @@ const safe = (name: string, fn: () => Promise<unknown>) => fn().catch((e) => con
 
 let lastAttempt = 0;
 // After the end date (plus the final day) tracking stops; everything stays browsable.
-const ended = () => !!cfg.endDate && Date.now() > Date.parse(cfg.endDate + 'T23:59:59Z') + 86400_000;
+const ended = () => !!cfg.endDate && Date.now() > Date.parse(cfg.endDate.length > 10 ? cfg.endDate : cfg.endDate + 'T23:59:59Z') + 86400_000;
 async function gridIfStale() {
   if (ended()) return;
   if (Date.now() - lastAttempt < 15 * 60_000) return;

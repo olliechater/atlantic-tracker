@@ -132,7 +132,7 @@ export default function App() {
 
   /* ---------- time ---------- */
   const tMin = hb?.pts[0]?.[0] ?? nowS - 6 * 86400;
-  const endS = status?.endDate ? Date.parse(status.endDate + 'T23:59:59Z') / 1000 : null;
+  const endS = status?.endDate ? Date.parse(status.endDate.length > 10 ? status.endDate : status.endDate + 'T23:59:59Z') / 1000 : null;
   const archived = endS !== null && nowS > endS + 86400;
   // No forecast: the timeline stops at the present. Once every boat still reporting has finished, it stops 4 hours after the last boat finished (even if that was after the race's end date).
   const lastFinish = useMemo(() => { let m = 0; for (const p of profiles.values()) if (p.finishT != null && p.finishT > m) m = p.finishT; return m || null; }, [profiles]);
