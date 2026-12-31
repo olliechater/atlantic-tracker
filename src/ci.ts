@@ -96,6 +96,22 @@ async function restore(db: ReturnType<typeof openDb>) {
   console.log(`restored ${n} fixes, ${gh} grid hours, ${nh} NOAA grid hours`);
 }
 
+/** Drop stored weather outside the race window: from the first tracker ping to the configured end. */
+function pruneWeather(db: ReturnType<typeof openDb>) {
+  const first = (db.prepare(`SELECT MIN(ts_utc) t FROM fixes`).get() as any)?.t as string | null;
+  if (!first) return;
+  const hourKey = (ms: number) => new Date(ms).toISOString().slice(0, 13) + ':00';
+  const lo = hourKey(Date.parse(first));
+  const endMs = cfg.endDate ? Date.parse(cfg.endDate.length > 10 ? cfg.endDate : cfg.endDate + 'T23:59:59Z') : null;
+  const hi = endMs !== null ? hourKey(endMs) : null;
+  const del = (sql: string, a: string, b: string | null) =>
+    b === null ? db.prepare(`DELETE FROM ${sql} WHERE ${a} < ?`).run(lo.slice(0, a === 'day_utc' ? 10 : 16))
+               : db.prepare(`DELETE FROM ${sql} WHERE ${a} < ? OR ${a} > ?`).run(lo.slice(0, a === 'day_utc' ? 10 : 16), b);
+  let n = 0;
+  for (const t of ['weather_hourly', 'grid_hourly', 'grid_noaa']) n += Number(del(t, 'hour_utc', hi).changes);
+  n += Number(del('weather_fetch_log', 'day_utc', hi ? hi.slice(0, 10) : null).changes);
+  if (n) console.log(`pruned ${n} weather rows outside the race window (${lo} .. ${hi ?? 'open'})`);
+}
 async function exportSite(db: ReturnType<typeof openDb>) {
   mkdirSync(path.join(dataDir, 'grid'), { recursive: true });
   const w = (rel: string, obj: unknown) => writeFileSync(path.join(dataDir, rel), JSON.stringify(obj));
@@ -170,6 +186,7 @@ async function exportSite(db: ReturnType<typeof openDb>) {
     if (py(['tools/compress_sat.py', path.join(dataDir, 'sat')]).status !== 0) console.error('satellite compression failed (site still publishes)');
   } catch (e: any) { console.error('satellite step failed (site still publishes):', e?.message ?? e); }
   if (archived) console.log('Race archived: no new data fetched.');
+  pruneWeather(db3); // weather is only kept for the race window (first tracker ping .. end time)
   await exportSite(db3);
   db3.close();
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `archived=${archived}\n`);
