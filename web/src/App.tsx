@@ -933,7 +933,7 @@ function AnalysisPanel({ hideHead, favIds, tracks, profiles, reference, bounds, 
                 <tr><td>Fastest</td><td>Average of {reference.partial.leaderNames.join(', ')}</td></tr></>
               : <><tr><td>Reference</td><td>{reference.finishers.length} finisher{reference.finishers.length === 1 ? '' : 's'}{reference.excludedCV.length ? ` (${reference.excludedCV.length} via Cape Verde left out)` : ''}</td></tr>
                 <tr><td>Fastest</td><td>{reference.fastest.name} · {fmtDur(reference.fastest.durationS)}</td></tr>
-                <tr><td>Slowest</td><td>{extra ? `${extra.slow.name} · ${fmtDur(extra.slow.dur)}` : '–'}</td></tr>
+                <tr><td>Slowest</td><td>{extra ? `${extra.slow.name} · ${fmtDur(extra.slow.dur)}` : '–'}{reference.excludedCV.length ? ' (tick off “Exclude boats via Cape Verde” in the Boat Selector to include those)' : ''}</td></tr>
                 <tr><td>Most direct</td><td>{extra ? `${extra.direct.name} · ${Math.round(extra.direct.nm).toLocaleString()} nm sailed` : '–'}</td></tr>
                 <tr><td>Average time</td><td>{fmtDur(avgDur)}</td></tr></>}
           </tbody></table>
