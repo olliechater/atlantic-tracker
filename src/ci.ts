@@ -189,5 +189,8 @@ async function exportSite(db: ReturnType<typeof openDb>) {
   pruneWeather(db3); // weather is only kept for the race window (first tracker ping .. end time)
   await exportSite(db3);
   db3.close();
+  // Where the published megabytes are (GitHub Pages allows about 1 GB in all).
+  { const du = spawnSync('du', ['-sm', ...['sat/gc2', 'sat/ir4', 'sat/imerg2', 'sat/sst3', 'grid', 'noaa/grid', 'noaa/rain'].map((d) => path.join(dataDir, d)), dataDir, outDir], { encoding: 'utf8' });
+    console.log('site size (MB):\n' + (du.stdout ?? '').split('\n').filter(Boolean).map((l) => '  ' + l.replace(/\t.*?\/data\//, '\t').replace(/\t.*?\/?site$/, '\tTOTAL')).join('\n')); }
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `archived=${archived}\n`);
 }

@@ -11,7 +11,7 @@ from multiprocessing import Pool
 from PIL import Image
 
 # layer id -> size cap in bytes (JPEG layers only; PNG rain / sea-temperature pictures are small already)
-CAPS = {'gc2': 450_000, 'ir3': 300_000, 'ir4': 300_000}
+CAPS = {'gc2': 450_000, 'ir4': 300_000}
 
 def shrink(path: str, cap: int) -> tuple[int, int]:
     before = os.path.getsize(path)

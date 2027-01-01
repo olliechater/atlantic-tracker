@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '7 */4 * * *'   # every 4 hours
   workflow_dispatch:         # lets you run it by hand from the Actions tab
+    inputs:
+      redeploy:
+        description: 'Publish even though the race is archived (after changing the app)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,13 +48,13 @@ jobs:
           REPO="${GITHUB_REPOSITORY#*/}"
           node --no-warnings --experimental-strip-types src/ci.ts site "https://${OWNER}.github.io/${REPO}"
       - uses: actions/upload-pages-artifact@v3
-        if: steps.upd.outputs.archived != 'true'   # after the end date the last published site simply stays up
+        if: steps.upd.outputs.archived != 'true' || inputs.redeploy   # after the end date the last published site stays up unless you ask for a redeploy
         with:
           path: site
 
   deploy:
     needs: build
-    if: needs.build.outputs.archived != 'true'
+    if: needs.build.outputs.archived != 'true' || inputs.redeploy
     runs-on: ubuntu-latest
     environment:
       name: github-pages

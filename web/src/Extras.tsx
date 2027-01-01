@@ -122,12 +122,8 @@ export function useSat(id: SatId, tSec: number, nowSec: number) {
 
 /* ---------- Stored copies of the satellite imagery, hosted with the site (see src/sat.ts) ---------- */
 interface SatIdx { bbox: { west: number; south: number; east: number; north: number }; layers: Record<string, { label: string; ext: string; stepS: number; frames: string[]; bbox?: SatIdx['bbox'] }> }
-/** Stored layers to try per satellite option, best first: desktop gets the wide-area pictures, phones the sharper race-corridor ones. */
-const wide = () => true; // phones use the same wide pictures as the desktop (they just take longer to load)
-const chain = (id: SatId): string[] => ({
-  goesir: wide() ? ['ir4', 'ir3'] : ['ir3'], goes: ['gc2'],
-  imerg: wide() ? ['imerg2', 'imerg'] : ['imerg'], sst: wide() ? ['sst3', 'sst2', 'sst'] : ['sst2', 'sst'], off: [],
-} as Record<SatId, string[]>)[id];
+/** The stored layer for each satellite option (desktop and phones use the same wide-area pictures). */
+const chain = (id: SatId): string[] => ({ goesir: ['ir4'], goes: ['gc2'], imerg: ['imerg2'], sst: ['sst3'], off: [] } as Record<SatId, string[]>)[id];
 const STORED = { goesir: 1, goes: 1, imerg: 1, sst: 1 } as Partial<Record<SatId, 1>>;
 /** First layer in the chain that already has nearly as many pictures as the best one (so a half-built wide layer never leaves gaps). */
 const layerFor = (id: SatId, idx: SatIdx | null) => {
