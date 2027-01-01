@@ -21,3 +21,20 @@ console.log('non-monotonic / duplicate timestamps:', JSON.stringify(rows.filter(
 console.log('fixes dropped as impossible (>' + MAX_KN + ' kn):', JSON.stringify(rows.filter((r) => r.dropped).map((r) => [r.name, r.dropped])));
 console.log('last finish:', fin.length ? by(fin, 'dur', -1)[0].finish : null, ' latest fix any boat:', rows.map((r) => r.last).sort().pop());
 console.log('finishers by day:', JSON.stringify(fin.reduce((m: any, r) => ((m[r.finish.slice(0, 5)] = (m[r.finish.slice(0, 5)] ?? 0) + 1), m), {})));
+
+import { referenceAt, GRID } from '../web/src/analysis.ts';
+import { legs } from '../web/src/analytics.ts';
+{
+  const tracks = j.boats.map((b: any) => ({ ...b, pts: cleanFixes(b.pts) }));
+  const profiles = new Map(tracks.map((t: any) => [t.id, profileOf(t.pts)] as [string, any]));
+  for (const [label, skipCV] of [['ALL boats', false], ['without CV boats', true]] as const) {
+    const use = tracks.filter((t: any) => !skipCV || !profiles.get(t.id).viaCV).filter((t: any) => { const p = profiles.get(t.id); return attempted(p) && !isNonStarter(t.name); });
+    const ref = referenceAt(use, profiles, 1e12, false);
+    const fin = ref!.finishers.map((id: string) => { const p = profiles.get(id), t = tracks.find((x: any) => x.id === id); return { name: t.name, dur: (p.finishT - p.startT) / 86400, nm: legs(t.pts.filter((q: number[]) => q[0] <= p.finishT + 1)).reduce((a: number, l: any) => a + l.nm, 0), cv: p.viaCV, c0: p.c[0], cN: p.c[GRID - 1] }; });
+    const slow = fin.reduce((a: any, b: any) => (b.dur > a.dur ? b : a)), direct = fin.reduce((a: any, b: any) => (b.nm < a.nm ? b : a));
+    console.log(`${label}: reference finishers ${fin.length}; slowest ${slow.name} ${slow.dur.toFixed(2)} d; most direct ${direct.name} ${Math.round(direct.nm)} nm; fastest ${ref!.fastest.name}`);
+    console.log(`  CV boats in reference: ${JSON.stringify(fin.filter((x: any) => x.cv).map((x: any) => [x.name, x.dur.toFixed(1), Math.round(x.nm)]))}`);
+  }
+  const miss = [...profiles].filter(([id, p]: any) => p.finishT != null && (p.c[0] == null || p.c[GRID - 1] == null)).map(([id]: any) => tracks.find((t: any) => t.id === id).name);
+  console.log('finishers with an empty end of the course frame (left out of the reference):', JSON.stringify(miss));
+}
